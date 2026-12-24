@@ -27,6 +27,19 @@ No accounts. No servers. No telemetry. Zero outbound network requests — enforc
 
 ---
 
+## Built for ADHD & Low-Friction Focus
+
+Puncta is intentionally structured around how scattered brains actually work in a browser:
+
+- **Instant `Inbox` brain dump:** Open a new tab and drop stray thoughts, errands, or links in 2 seconds before they derail your current task.
+- **Zero-guilt `Routine` (auto-daily reset):** Mark your repeating habits sheet as `Daily` — checked circles quietly uncheck every morning with no overdue red badges or manual copying.
+- **Short `Today` + separate `Ideas`:** Keep today's 1–3 priorities calm while parking random sparks and code snippets one tab away.
+- **Visual time & dopamine loop (`• Hide all` / `⌘.`):** Hide everything with one click to start a customizable Pomodoro timer (`chrome.alarms`, survives tab closes) and watch your completed circular dots fill a GitHub-style heatmap.
+
+![Inbox brain dump to Pomodoro focus demo](docs/media/demo-adhd-focus.gif)
+
+---
+
 ## Why Puncta?
 
 Most New Tab extensions pull remote wallpapers, ping third-party favicon APIs, bundle analytics SDKs, or require cloud accounts. Puncta is built around strict local guarantees:
