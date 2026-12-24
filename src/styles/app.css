@@ -3450,6 +3450,17 @@ input[type='search']::-webkit-search-cancel-button {
   filter: drop-shadow(0 3px 8px color-mix(in srgb, var(--accent) 34%, transparent));
 }
 
+.craft-folder-card.is-dragging-folder {
+  opacity: 0.45;
+}
+
+.craft-folder-card.is-drop-target {
+  background: var(--accent-softer);
+  border-color: var(--accent);
+  box-shadow: inset 3px 0 0 var(--accent), 0 0 0 2px var(--accent-soft);
+  transform: translateY(-1px);
+}
+
 .craft-folder-glyph-back {
   fill: color-mix(in srgb, var(--accent) 82%, #000000);
 }

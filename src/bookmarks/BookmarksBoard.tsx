@@ -7,6 +7,7 @@ import {
   getLocalFaviconUrl,
   moveAllBarItemsToOther,
   moveBookmarkBarState,
+  moveBookmarkToParent,
   openLinksInBackground,
   removeBookmarkFolder,
   removeBookmarkLink,
@@ -589,6 +590,8 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
   const [editOnBar, setEditOnBar] = useState(false);
 
   const [formError, setFormError] = useState<string | null>(null);
+  const [draggingFolderId, setDraggingFolderId] = useState<string | null>(null);
+  const [dragOverFolderId, setDragOverFolderId] = useState<string | null>(null);
   const [undoToast, setUndoToast] = useState<{
     snapshot: DeletedBookmarkSnapshot;
     timerId: number;
@@ -643,6 +646,26 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
     () => partitionPinnedSites(pinnedSites, pinnedGroups, Boolean(q)),
     [pinnedSites, pinnedGroups, q]
   );
+
+  const handleDropFolderOnFolder = async (targetFolder: BookmarkBoardFolder) => {
+    const sourceId = draggingFolderId;
+    setDraggingFolderId(null);
+    setDragOverFolderId(null);
+    if (!sourceId || sourceId === targetFolder.id) return;
+    const sourceFolder = folders.find((f) => f.id === sourceId);
+    if (!sourceFolder) return;
+
+    try {
+      await moveBookmarkToParent(sourceFolder.id, targetFolder.id);
+      if (sheet?.kind === 'folder' && sheet.id === sourceFolder.id) {
+        setSheet(null);
+      }
+      await onRefresh();
+      onNotify(`Moved "${sourceFolder.title}" into "${targetFolder.title}"`);
+    } catch {
+      onNotify('Could not move folder (Chrome Account vs. Local folders cannot be mixed)');
+    }
+  };
 
   const handleCreatePinGroup = (ev: React.FormEvent) => {
     ev.preventDefault();
@@ -2632,9 +2655,40 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                 return (
                   <div
                     key={folder.id}
+                    draggable
+                    onDragStart={(ev) => {
+                      ev.dataTransfer.effectAllowed = 'move';
+                      ev.dataTransfer.setData('text/plain', `folder:${folder.id}`);
+                      setDraggingFolderId(folder.id);
+                      setOpenCardMenuId(null);
+                    }}
+                    onDragEnd={() => {
+                      setDraggingFolderId(null);
+                      setDragOverFolderId(null);
+                    }}
+                    onDragOver={(ev) => {
+                      if (!draggingFolderId || draggingFolderId === folder.id) return;
+                      ev.preventDefault();
+                      ev.dataTransfer.dropEffect = 'move';
+                      if (dragOverFolderId !== folder.id) {
+                        setDragOverFolderId(folder.id);
+                      }
+                    }}
+                    onDragLeave={(ev) => {
+                      if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) {
+                        setDragOverFolderId((cur) => (cur === folder.id ? null : cur));
+                      }
+                    }}
+                    onDrop={(ev) => {
+                      if (!draggingFolderId || draggingFolderId === folder.id) return;
+                      ev.preventDefault();
+                      void handleDropFolderOnFolder(folder);
+                    }}
                     className={`craft-folder-card${
                       isSelected || isOpenInSheet ? ' is-selected' : ''
-                    }${isMenuOpen ? ' is-menu-open' : ''}`}
+                    }${isMenuOpen ? ' is-menu-open' : ''}${
+                      draggingFolderId === folder.id ? ' is-dragging-folder' : ''
+                    }${dragOverFolderId === folder.id ? ' is-drop-target' : ''}`}
                   >
                     <button
                       ref={(el) => {
