@@ -1,0 +1,47 @@
+{
+  "name": "puncta",
+  "version": "1.1.0",
+  "license": "MIT",
+  "type": "module",
+  "description": "Local-first minimalist Markdown new tab extension with circular task checkboxes, task dot heatmap, Pomodoro timer, and a calm Chrome bookmark board.",
+  "homepage": "https://github.com/whois-cat/puncta",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/whois-cat/puncta.git"
+  },
+  "bugs": {
+    "url": "https://github.com/whois-cat/puncta/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "zip": "npm run build && rm -f puncta-v$npm_package_version.zip && (cd dist && zip -r -X ../puncta-v$npm_package_version.zip . -x '*.DS_Store')"
+  },
+  "dependencies": {
+    "@tiptap/core": "^2.11.5",
+    "@tiptap/extension-link": "^2.11.5",
+    "@tiptap/extension-placeholder": "^2.11.5",
+    "@tiptap/extension-task-item": "^2.11.5",
+    "@tiptap/extension-task-list": "^2.11.5",
+    "@tiptap/pm": "^2.11.5",
+    "@tiptap/react": "^2.11.5",
+    "@tiptap/starter-kit": "^2.11.5",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/chrome": "^0.0.312",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "^5.7.3",
+    "vite": "^6.1.0",
+    "vitest": "^3.0.5"
+  }
+}

@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  buildProgressStatsView,
+  createEmptyStats,
+  isValidStatsDateKey,
+  mergeStatsRecords,
+  pruneOldStats,
+  recordTaskCompletionDelta,
+} from '../src/storage/statsEngine';
+
+describe('statsEngine', () => {
+  it('records checkbox completion deltas and clamps at zero', () => {
+    const now = new Date(2026, 11, 21, 14, 0);
+    let stats = createEmptyStats('tab-1');
+    stats = recordTaskCompletionDelta(stats, 1, 'tab-1', now);
+    stats = recordTaskCompletionDelta(stats, 1, 'tab-1', now);
+    expect(stats.byDate['2026-12-21']).toBe(2);
+
+    stats = recordTaskCompletionDelta(stats, -1, 'tab-1', now);
+    expect(stats.byDate['2026-12-21']).toBe(1);
+
+    stats = recordTaskCompletionDelta(stats, -5, 'tab-1', now);
+    expect(stats.byDate['2026-12-21']).toBeUndefined();
+  });
+
+  it('prunes entries older than 400 days to stay safely under Chrome Sync 8 KB key limit', () => {
+    const now = new Date(2026, 11, 21);
+    const pruned = pruneOldStats(
+      {
+        '2025-01-01': 9,
+        '2026-12-20': 4,
+        '2026-12-21': 2,
+      },
+      now
+    );
+    expect(pruned['2025-01-01']).toBeUndefined();
+    expect(pruned['2026-12-20']).toBe(4);
+    expect(pruned['2026-12-21']).toBe(2);
+  });
+
+  it('strictly validates YYYY-MM-DD keys in pruneOldStats and rejects __proto__ or garbage keys', () => {
+    const now = new Date(2026, 11, 21);
+    const hostile = JSON.parse(
+      '{"__proto__": 99, "constructor": 5, "prototype": 3, "2026-12-21": 4, "9999-99-99-extra": 8, "not-a-date": 10, "2026/12/21": 2}'
+    ) as Record<string, number>;
+
+    const pruned = pruneOldStats(hostile, now);
+    expect(Object.keys(pruned)).toEqual(['2026-12-21']);
+    expect(pruned['2026-12-21']).toBe(4);
+    expect(Object.prototype.hasOwnProperty.call(pruned, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(pruned, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(pruned, 'prototype')).toBe(false);
+  });
+
+  it('merges stats across devices without losing counts', () => {
+    const a = { version: 1 as const, byDate: { '2026-12-21': 3, '2026-12-20': 5 }, updatedAt: 10, writerId: 'a' };
+    const b = { version: 1 as const, byDate: { '2026-12-21': 6, '2026-12-19': 2 }, updatedAt: 20, writerId: 'b' };
+    const merged = mergeStatsRecords(a, b);
+    expect(merged.byDate['2026-12-21']).toBe(6);
+    expect(merged.byDate['2026-12-20']).toBe(5);
+    expect(merged.byDate['2026-12-19']).toBe(2);
+  });
+
+  it('builds Day, Week, Month, and 52-week Year progress models', () => {
+    const now = new Date(2026, 11, 21, 14, 0); // Monday, Dec 21, 2026
+    const byDate = {
+      '2026-12-21': 5,
+      '2026-12-18': 3,
+      '2026-06-10': 10,
+    };
+
+    const day = buildProgressStatsView('day', byDate, now);
+    expect(day.dayDotsCount).toBe(5);
+    expect(day.headline).toContain('5 dots');
+
+    const week = buildProgressStatsView('week', byDate, now);
+    expect(week.weekColumns).toHaveLength(7);
+    expect(week.weekColumns[0].count).toBe(5);
+    expect(week.weekColumns[0].isToday).toBe(true);
+
+    const month = buildProgressStatsView('month', byDate, now);
+    expect(month.gridCells).toHaveLength(31);
+    expect(month.headline).toContain('8 dots');
+
+    const year = buildProgressStatsView('year', byDate, now);
+    expect(year.githubYear).not.toBeNull();
+    expect(year.githubYear?.weeks).toHaveLength(53);
+    expect(year.githubYear?.weeks[0]).toHaveLength(7);
+    expect(year.githubYear?.totalDots).toBe(18);
+    expect(year.githubYear?.activeDays).toBe(3);
+    expect(year.headline).toContain('18 dots');
+  });
+
+  it('validates real calendar dates and rejects impossible or far-future date keys', () => {
+    const now = new Date(2026, 11, 21, 12, 0); // 2026-12-21
+    expect(isValidStatsDateKey('2026-12-21', now)).toBe(true); // today
+    expect(isValidStatsDateKey('2026-12-22', now)).toBe(true); // tomorrow (tz skew allowed)
+    expect(isValidStatsDateKey('2024-02-29', now)).toBe(true); // valid leap day
+
+    // Impossible calendar dates
+    expect(isValidStatsDateKey('2026-02-31', now)).toBe(false);
+    expect(isValidStatsDateKey('2026-02-29', now)).toBe(false); // 2026 is not leap year
+    expect(isValidStatsDateKey('2026-04-31', now)).toBe(false);
+    expect(isValidStatsDateKey('2026-99-99', now)).toBe(false);
+    expect(isValidStatsDateKey('2026-00-10', now)).toBe(false);
+    expect(isValidStatsDateKey('2026-12-00', now)).toBe(false);
+
+    // Dates strictly after tomorrow
+    expect(isValidStatsDateKey('2026-12-23', now)).toBe(false);
+    expect(isValidStatsDateKey('2099-01-01', now)).toBe(false);
+  });
+});

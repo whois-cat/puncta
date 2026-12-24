@@ -1,0 +1,138 @@
+export type ThemeMode = 'light' | 'dark' | 'system';
+
+export type CanvasTone = 'crisp' | 'soft';
+
+export type EditorFontSize = 'sm' | 'md' | 'lg' | 'xl';
+
+export type AccentPreset =
+  | 'amber'
+  | 'terracotta'
+  | 'sage'
+  | 'cobalt'
+  | 'lavender'
+  | 'monochrome';
+
+export type AccentValue = AccentPreset | string;
+
+export type StatsScale = 'day' | 'week' | 'month' | 'year';
+
+export type AppView = 'notes' | 'bookmarks' | 'zen';
+
+export type DefaultViewMode = 'notes' | 'bookmarks' | 'last';
+
+export type PinnedGroupsStyle = 'rail' | 'pods' | 'dock';
+
+export type PinnedRailSide = 'left' | 'right';
+
+export interface NoteMeta {
+  id: string;
+  title: string;
+  order: number;
+  dailyReset: boolean;
+  lastResetDate: string; // YYYY-MM-DD local
+  updatedAt: number;
+}
+
+export interface BookmarkGroup {
+  id: string;
+  name: string;
+  itemIds: string[];
+}
+
+export interface AppSettings {
+  theme: ThemeMode;
+  canvasTone?: CanvasTone;
+  fontSize?: EditorFontSize;
+  accent: AccentValue;
+  defaultView?: DefaultViewMode;
+  hoverSwitchTabs?: boolean;
+  zenScale: StatsScale;
+  zenAnchor: string;
+  zenShowQuoteFallback: boolean;
+  pinnedPageIds?: string[];
+  enablePinnedGroups?: boolean;
+  pinnedGroupsLayout?: PinnedGroupsStyle;
+  pinnedRailSide?: PinnedRailSide;
+  pinnedGroups?: BookmarkGroup[];
+  hiddenFolderIds: string[];
+  hideQuickSitesSection?: boolean;
+  showBookmarkToTaskAction?: boolean;
+  localOnly?: boolean;
+  activeNoteId: string;
+}
+
+export type PunctaSettings = AppSettings;
+
+export interface ParsedSheetEntry {
+  title: string;
+  markdown: string;
+}
+
+export interface MetaRecord {
+  version: 1;
+  notes: NoteMeta[];
+  settings: AppSettings;
+  updatedAt: number;
+  writerId: string;
+}
+
+export interface StatsRecord {
+  version: 1;
+  /** Map of local YYYY-MM-DD -> completed task dots count (pruned to rolling 400 days) */
+  byDate: Record<string, number>;
+  updatedAt: number;
+  writerId: string;
+}
+
+export interface PunctaState {
+  meta: MetaRecord;
+  contents: Record<string, string>; // noteId -> raw Markdown
+  stats: StatsRecord;
+}
+
+export type SyncHealthState = 'synced' | 'saving' | 'quota-warning' | 'local-only';
+
+export interface SyncStatus {
+  state: SyncHealthState;
+  bytesUsed: number;
+  quotaBytes: number;
+  message?: string;
+}
+
+export const MAX_NOTE_TABS = 7;
+
+export const ACCENT_PRESETS: ReadonlyArray<{
+  id: AccentPreset;
+  label: string;
+  light: string;
+  dark: string;
+}> = [
+  { id: 'amber', label: 'Moment Yellow', light: '#F5C518', dark: '#FAD232' },
+  { id: 'terracotta', label: 'Coral', light: '#FF5733', dark: '#FF7152' },
+  { id: 'sage', label: 'Emerald', light: '#18B863', dark: '#32D97E' },
+  { id: 'cobalt', label: 'Cobalt', light: '#1A73FF', dark: '#4D94FF' },
+  { id: 'lavender', label: 'Violet', light: '#8B4DFF', dark: '#AA7DFF' },
+  { id: 'monochrome', label: 'Monochrome', light: '#1D1D1F', dark: '#E5E5EA' },
+] as const;
+
+export type PomodoroMode = 'focus' | 'break';
+
+export type PomodoroStatus = 'idle' | 'running' | 'paused';
+
+export interface PomodoroState {
+  mode: PomodoroMode;
+  status: PomodoroStatus;
+  focusMinutes: number;
+  breakMinutes: number;
+  /** Absolute end timestamp (ms since epoch) while running, otherwise null */
+  endTimeMs: number | null;
+  /** Time left in the current phase (authoritative when not running) */
+  remainingMs: number;
+  notificationsEnabled: boolean;
+  /** Focus sessions completed on completedDateKey */
+  completedToday: number;
+  /** Local YYYY-MM-DD the completedToday counter belongs to */
+  completedDateKey: string;
+  /** End timestamp of the last completed phase (guards against duplicate/stale alarm completion) */
+  lastCompletedEndTimeMs?: number;
+}

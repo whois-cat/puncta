@@ -1,0 +1,395 @@
+import type { StatsRecord, StatsScale } from '../types';
+import { getLocalDateKey } from '../utils/urlGuard';
+
+export const STATS_STORAGE_KEY = 'stats_v1';
+export const MAX_STATS_RETENTION_DAYS = 400;
+
+const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function isValidStatsDateKey(key: string, now: Date = new Date()): boolean {
+  if (typeof key !== 'string' || !DATE_KEY_RE.test(key)) return false;
+
+  const year = Number(key.slice(0, 4));
+  const month = Number(key.slice(5, 7));
+  const day = Number(key.slice(8, 10));
+  if (year < 1970 || month < 1 || month > 12 || day < 1 || day > 31) return false;
+
+  const parsed = new Date(year, month - 1, day);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return false;
+  }
+
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const tomorrowKey = getLocalDateKey(tomorrow);
+  if (key > tomorrowKey) return false;
+
+  return true;
+}
+
+export type DotIntensity = 0 | 1 | 2 | 3 | 4;
+
+export interface DotCell {
+  key: string;
+  label: string;
+  count: number;
+  intensity: DotIntensity;
+  isCurrent: boolean;
+  isFuture: boolean;
+}
+
+export interface WeekColumn {
+  dateKey: string;
+  shortDay: string;
+  count: number;
+  isToday: boolean;
+  isFuture: boolean;
+}
+
+export interface GitHubMonthMarker {
+  colIndex: number;
+  label: string;
+}
+
+export interface GitHubYearGrid {
+  /** 53 columns (weeks), each containing 7 daily DotCells (Mon=0 .. Sun=6) */
+  weeks: DotCell[][];
+  monthMarkers: GitHubMonthMarker[];
+  totalDots: number;
+  activeDays: number;
+}
+
+export interface ProgressStatsViewModel {
+  scale: StatsScale;
+  headline: string;
+  subline: string;
+  todayCount: number;
+  dayDotsCount: number;
+  weekColumns: WeekColumn[];
+  monthLeadingBlanks: number;
+  gridCells: DotCell[];
+  gridColumns: number;
+  githubYear: GitHubYearGrid | null;
+}
+
+const WEEKDAY_SHORT = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+export const CALM_QUOTES: ReadonlyArray<string> = [
+  'Small consistent points build the whole year.',
+  'Simplicity is subtracting the obvious and adding the meaningful.',
+  'Focus on the next small step, not the whole staircase.',
+  'Quiet minds do the clearest work.',
+  'Do less, but do it with full attention.',
+  'Clarity comes from action, not from clutter.',
+];
+
+export function createEmptyStats(writerId: string): StatsRecord {
+  return {
+    version: 1,
+    byDate: {},
+    updatedAt: Date.now(),
+    writerId,
+  };
+}
+
+/**
+ * Prunes entries older than MAX_STATS_RETENTION_DAYS so stats_v1 stays safely under Chrome's 8 KB key limit.
+ */
+export function pruneOldStats(
+  byDate: Record<string, number>,
+  now: Date = new Date()
+): Record<string, number> {
+  const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  cutoff.setDate(cutoff.getDate() - MAX_STATS_RETENTION_DAYS);
+  const cutoffKey = getLocalDateKey(cutoff);
+
+  const next: Record<string, number> = {};
+  for (const [key, val] of Object.entries(byDate)) {
+    if (isValidStatsDateKey(key, now) && key >= cutoffKey && Number.isFinite(val) && val > 0) {
+      next[key] = Math.floor(val);
+    }
+  }
+  return next;
+}
+
+/**
+ * Applies a checkbox completion delta (+1 on check, -1 on uncheck) for today's local date.
+ */
+export function recordTaskCompletionDelta(
+  stats: StatsRecord,
+  delta: number,
+  writerId: string,
+  now: Date = new Date()
+): StatsRecord {
+  if (delta === 0) return stats;
+  const today = getLocalDateKey(now);
+  const current = stats.byDate[today] ?? 0;
+  const nextVal = Math.max(0, current + delta);
+  const nextByDate = pruneOldStats({ ...stats.byDate, [today]: nextVal }, now);
+
+  return {
+    version: 1,
+    byDate: nextByDate,
+    updatedAt: Date.now(),
+    writerId,
+  };
+}
+
+/**
+ * Merges two StatsRecord maps safely (taking the higher count per date to avoid multi-device data loss).
+ */
+export function mergeStatsRecords(a: StatsRecord, b: StatsRecord): StatsRecord {
+  const merged: Record<string, number> = {};
+  for (const [dateKey, count] of Object.entries(a.byDate)) {
+    if (isValidStatsDateKey(dateKey) && Number.isFinite(count) && count > 0) {
+      merged[dateKey] = Math.floor(count);
+    }
+  }
+  for (const [dateKey, count] of Object.entries(b.byDate)) {
+    if (isValidStatsDateKey(dateKey) && Number.isFinite(count) && count > 0) {
+      merged[dateKey] = Math.max(merged[dateKey] ?? 0, Math.floor(count));
+    }
+  }
+  return {
+    version: 1,
+    byDate: pruneOldStats(merged),
+    updatedAt: Math.max(a.updatedAt, b.updatedAt),
+    writerId: b.updatedAt >= a.updatedAt ? b.writerId : a.writerId,
+  };
+}
+
+export function intensityForDailyCount(count: number): DotIntensity {
+  if (count <= 0) return 0;
+  if (count <= 1) return 1;
+  if (count <= 3) return 2;
+  if (count <= 6) return 3;
+  return 4;
+}
+
+function getMondayOfWeek(date: Date): Date {
+  const d = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  const offset = (d.getDay() + 6) % 7; // Mon=0..Sun=6
+  d.setDate(d.getDate() - offset);
+  return d;
+}
+
+function getDaysInMonth(year: number, monthIndex: number): number {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}
+
+/**
+ * Builds a true GitHub-style rolling 53-week x 7-day (Mon..Sun) contribution matrix.
+ */
+export function buildGitHubYearGrid(
+  byDate: Record<string, number>,
+  now: Date = new Date()
+): GitHubYearGrid {
+  const todayKey = getLocalDateKey(now);
+  const currentWeekMonday = getMondayOfWeek(now);
+  const startMonday = new Date(currentWeekMonday);
+  startMonday.setDate(currentWeekMonday.getDate() - 52 * 7);
+
+  const weeks: DotCell[][] = [];
+  const monthMarkers: GitHubMonthMarker[] = [];
+  let lastMarkedMonth = -1;
+  let totalDots = 0;
+  let activeDays = 0;
+
+  for (let col = 0; col < 53; col += 1) {
+    const colCells: DotCell[] = [];
+    const colStart = new Date(startMonday);
+    colStart.setDate(startMonday.getDate() + col * 7);
+
+    // Place month marker when a new month starts within this column (with spacing >= 3 cols)
+    const monthInCol = colStart.getMonth();
+    const prevMarkerCol = monthMarkers.length > 0 ? monthMarkers[monthMarkers.length - 1].colIndex : -4;
+    if (monthInCol !== lastMarkedMonth && col - prevMarkerCol >= 3) {
+      monthMarkers.push({ colIndex: col, label: MONTH_SHORT[monthInCol] });
+      lastMarkedMonth = monthInCol;
+    }
+
+    for (let row = 0; row < 7; row += 1) {
+      const d = new Date(colStart);
+      d.setDate(colStart.getDate() + row);
+      const key = getLocalDateKey(d);
+      const isFuture = key > todayKey;
+      const count = isFuture ? 0 : (byDate[key] ?? 0);
+
+      if (!isFuture && count > 0) {
+        totalDots += count;
+        activeDays += 1;
+      }
+
+      colCells.push({
+        key,
+        label: `${MONTH_SHORT[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} · ${count} ${count === 1 ? 'dot' : 'dots'}`,
+        count,
+        intensity: intensityForDailyCount(count),
+        isCurrent: key === todayKey,
+        isFuture,
+      });
+    }
+
+    weeks.push(colCells);
+  }
+
+  return { weeks, monthMarkers, totalDots, activeDays };
+}
+
+export function buildProgressStatsView(
+  scale: StatsScale,
+  byDate: Record<string, number>,
+  now: Date = new Date()
+): ProgressStatsViewModel {
+  const todayKey = getLocalDateKey(now);
+  const todayCount = byDate[todayKey] ?? 0;
+
+  if (scale === 'day') {
+    const plural = todayCount === 1 ? 'dot' : 'dots';
+    return {
+      scale: 'day',
+      headline: todayCount > 0 ? `${todayCount} ${plural} closed today` : 'Fresh slate today',
+      subline:
+        todayCount > 0
+          ? `${MONTH_NAMES[now.getMonth()]} ${now.getDate()}`
+          : 'Check off a circle on your notes to light up today',
+      todayCount,
+      dayDotsCount: todayCount,
+      weekColumns: [],
+      monthLeadingBlanks: 0,
+      gridCells: [],
+      gridColumns: 1,
+      githubYear: null,
+    };
+  }
+
+  if (scale === 'week') {
+    const monday = getMondayOfWeek(now);
+    const weekColumns: WeekColumn[] = [];
+    let weekTotal = 0;
+    let activeDays = 0;
+
+    for (let i = 0; i < 7; i += 1) {
+      const d = new Date(monday);
+      d.setDate(monday.getDate() + i);
+      const key = getLocalDateKey(d);
+      const count = byDate[key] ?? 0;
+      weekTotal += count;
+      if (count > 0) activeDays += 1;
+      weekColumns.push({
+        dateKey: key,
+        shortDay: WEEKDAY_SHORT[i],
+        count,
+        isToday: key === todayKey,
+        isFuture: key > todayKey,
+      });
+    }
+
+    return {
+      scale: 'week',
+      headline: `${weekTotal} ${weekTotal === 1 ? 'dot' : 'dots'} this week`,
+      subline: `${activeDays} active ${activeDays === 1 ? 'day' : 'days'} · Mon–Sun`,
+      todayCount,
+      dayDotsCount: todayCount,
+      weekColumns,
+      monthLeadingBlanks: 0,
+      gridCells: [],
+      gridColumns: 7,
+      githubYear: null,
+    };
+  }
+
+  if (scale === 'month') {
+    const year = now.getFullYear();
+    const month = now.getMonth();
+    const totalDays = getDaysInMonth(year, month);
+    const monthName = MONTH_NAMES[month];
+    const gridCells: DotCell[] = [];
+    let monthTotal = 0;
+    let activeDays = 0;
+
+    for (let day = 1; day <= totalDays; day += 1) {
+      const d = new Date(year, month, day);
+      const key = getLocalDateKey(d);
+      const count = byDate[key] ?? 0;
+      monthTotal += count;
+      if (count > 0) activeDays += 1;
+      gridCells.push({
+        key,
+        label: `${monthName} ${day} · ${count} ${count === 1 ? 'dot' : 'dots'}`,
+        count,
+        intensity: intensityForDailyCount(count),
+        isCurrent: key === todayKey,
+        isFuture: key > todayKey,
+      });
+    }
+
+    const firstWeekdayOffset = (new Date(year, month, 1).getDay() + 6) % 7;
+
+    return {
+      scale: 'month',
+      headline: `${monthTotal} ${monthTotal === 1 ? 'dot' : 'dots'} in ${monthName}`,
+      subline: `${activeDays} active ${activeDays === 1 ? 'day' : 'days'}`,
+      todayCount,
+      dayDotsCount: todayCount,
+      weekColumns: [],
+      monthLeadingBlanks: firstWeekdayOffset,
+      gridCells,
+      gridColumns: 7,
+      githubYear: null,
+    };
+  }
+
+  // Year: authentic GitHub-style 7 rows x 53 weeks circular contribution heatmap
+  const githubYear = buildGitHubYearGrid(byDate, now);
+
+  return {
+    scale: 'year',
+    headline: `${githubYear.totalDots} ${githubYear.totalDots === 1 ? 'dot' : 'dots'} in the last year`,
+    subline: `${githubYear.activeDays} active ${githubYear.activeDays === 1 ? 'day' : 'days'}`,
+    todayCount,
+    dayDotsCount: todayCount,
+    weekColumns: [],
+    monthLeadingBlanks: 0,
+    gridCells: [],
+    gridColumns: 53,
+    githubYear,
+  };
+}
+
+export function getDailyQuote(date: Date = new Date()): string {
+  const start = new Date(date.getFullYear(), 0, 1);
+  const dayOfYear = Math.floor((date.getTime() - start.getTime()) / 86_400_000);
+  return CALM_QUOTES[dayOfYear % CALM_QUOTES.length];
+}

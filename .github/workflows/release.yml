@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Verify tag matches package.json and manifest.json
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          PKG_VER="$(node -p "require('./package.json').version")"
+          MAN_VER="$(node -p "require('./public/manifest.json').version")"
+          if [ "$TAG_VER" != "$PKG_VER" ] || [ "$TAG_VER" != "$MAN_VER" ]; then
+            echo "Version mismatch: tag=$TAG_VER package.json=$PKG_VER manifest.json=$MAN_VER"
+            exit 1
+          fi
+      - run: npm ci
+      - run: npm test
+      - run: npm run zip
+      - name: Generate SHA-256 checksum
+        run: |
+          PKG_VER="$(node -p "require('./package.json').version")"
+          sha256sum "puncta-v${PKG_VER}.zip" > "puncta-v${PKG_VER}.zip.sha256"
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            puncta-v*.zip
+            puncta-v*.zip.sha256
+          generate_release_notes: true
