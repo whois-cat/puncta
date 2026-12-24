@@ -4,6 +4,27 @@ A calm, **100% local-first** Chrome New Tab extension (Manifest V3) that combine
 
 No accounts. No servers. No telemetry. Zero outbound network requests — enforced by Chrome's Content Security Policy (`connect-src 'none'`).
 
+![Puncta workflow demo](docs/media/demo-workflow.gif)
+
+---
+
+## Screenshots
+
+| Notes (Light) | Notes (Dark) |
+| --- | --- |
+| ![Notes in Light mode](docs/media/notes-light.png) | ![Notes in Dark mode](docs/media/notes-dark.png) |
+
+| Bookmarks Board (Pinned Side-Rail, Pages & Folders) | Hide all (Pomodoro & Circular Dot Stats) |
+| --- | --- |
+| ![Bookmarks board](docs/media/bookmarks-light.png) | ![Hide all focus timer and dot heatmap](docs/media/hide-all-focus.png) |
+
+<details>
+<summary>Focus & Dot Heatmap demo (Day / Week / Month / Year)</summary>
+
+![Puncta focus timer and dot heatmap demo](docs/media/demo-focus.gif)
+
+</details>
+
 ---
 
 ## Why Puncta?
