@@ -1172,6 +1172,8 @@ export const App: React.FC = () => {
             hasPinnedGroups={(settings.pinnedGroups?.length ?? 0) > 0}
             localOnly={Boolean(settings.localOnly)}
             activeNote={activeNote}
+            allNotes={notes}
+            allContents={state.contents}
             syncStatus={syncStatus}
             onClose={() => setSettingsOpen(false)}
             onChangeTheme={(theme: ThemeMode) =>

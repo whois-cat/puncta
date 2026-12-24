@@ -58,7 +58,7 @@ Most New Tab extensions pull remote wallpapers, ping third-party favicon APIs, b
 - **Per-sheet Daily Reset:** Mark any sheet (e.g., *Routine*) as `Daily` to automatically uncheck completed tasks every morning while keeping your completion history.
 - **Native Chrome Bookmarks Board:** Direct CRUD over your real Chrome bookmarks (with 5-second Undo), Pinned links with hover side-rail grouping, clean 2-column Pages, compact Folder cards with mini-favicon previews, and Chrome 134+ Account/Local sync-scope safety.
 - **Focus & Dot Stats (`• Hide all` / `⌘.`):** Distraction-free view with a customizable Pomodoro timer backed by `chrome.alarms` (survives tab closes) and a GitHub-style circular task-completion heatmap (`Day` / `Week` / `Month` / `Year`).
-- **Portable Backups:** Export single sheets or all sheets as clean `.md`, or export/import a full `.json` backup anytime.
+- **Obsidian / Local Folder Export & Backups:** Write one clean `.md` file per sheet directly into your Obsidian Vault (or any local folder) in 1 click via the browser's File System Access API (non-destructive, zero extra permissions), or export `.md` / full `.json` backups anytime.
 - **Customizable & Quiet:** System/Light/Dark themes, Ceramic gray or Pure white canvas, 4 font sizes, 6 accent presets + custom hex color, configurable start view (`Notes` / `Bookmarks` / `Last used`), and optional hover-to-switch tabs.
 
 ---

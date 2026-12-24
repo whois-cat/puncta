@@ -19,6 +19,13 @@ import {
   subscribePomodoroChanges,
   type PomodoroState,
 } from '../pomodoro/pomodoroEngine';
+import {
+  clearSavedVaultFolder,
+  getSavedVaultFolderName,
+  isFolderSyncSupported,
+  pickAndExportToFolder,
+  syncToSavedFolder,
+} from '../storage/folderSync';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -35,6 +42,8 @@ interface SettingsModalProps {
   hasPinnedGroups: boolean;
   localOnly: boolean;
   activeNote: NoteMeta | undefined;
+  allNotes: NoteMeta[];
+  allContents: Record<string, string>;
   syncStatus: SyncStatus;
   onClose: () => void;
   onChangeTheme: (theme: ThemeMode) => void;
@@ -103,6 +112,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   hasPinnedGroups,
   localOnly,
   activeNote,
+  allNotes,
+  allContents,
   syncStatus,
   onClose,
   onChangeTheme,
@@ -138,6 +149,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [notifPermGranted, setNotifPermGranted] = useState(false);
   const [notifHint, setNotifHint] = useState<string | null>(null);
   const [notifRequesting, setNotifRequesting] = useState(false);
+  const [vaultFolderName, setVaultFolderName] = useState<string | null>(null);
+  const [vaultSyncing, setVaultSyncing] = useState(false);
   const pomoRef = useRef<PomodoroState | null>(null);
   pomoRef.current = pomo;
   const isRequestingRef = useRef(false);
@@ -149,6 +162,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setNotifHint(null);
 
     let active = true;
+    if (isFolderSyncSupported()) {
+      void getSavedVaultFolderName().then((name) => {
+        if (active) setVaultFolderName(name);
+      });
+    }
     void Promise.all([loadPomodoroState(), hasNotificationsPermission()]).then(
       ([loaded, granted]) => {
         if (!active) return;
@@ -644,6 +662,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               onChange={handleJsonFileChange}
             />
           </div>
+          {isFolderSyncSupported() && (
+            <div className="settings-actions-row" style={{ marginTop: 10 }}>
+              <button
+                type="button"
+                className="subtle-btn"
+                disabled={vaultSyncing}
+                onClick={() => {
+                  setVaultSyncing(true);
+                  setImportError(null);
+                  const action = vaultFolderName
+                    ? syncToSavedFolder(allNotes, allContents)
+                    : pickAndExportToFolder(allNotes, allContents);
+                  void action
+                    .then((res) => {
+                      if (!res) return;
+                      setVaultFolderName(res.folderName);
+                      onNotify(`Saved ${res.count} .md sheets to "${res.folderName}"`);
+                    })
+                    .catch((err) => {
+                      const msg = err instanceof Error ? err.message : 'Could not write to folder.';
+                      setImportError(msg);
+                    })
+                    .finally(() => setVaultSyncing(false));
+                }}
+                title="Write one .md file per sheet directly into an Obsidian vault or local folder (never deletes existing files)"
+              >
+                {vaultSyncing
+                  ? 'Saving…'
+                  : vaultFolderName
+                    ? `Save to "${vaultFolderName}"`
+                    : 'Save to Obsidian / folder'}
+              </button>
+              {vaultFolderName && (
+                <>
+                  <button
+                    type="button"
+                    className="subtle-btn"
+                    disabled={vaultSyncing}
+                    onClick={() => {
+                      setVaultSyncing(true);
+                      setImportError(null);
+                      void pickAndExportToFolder(allNotes, allContents)
+                        .then((res) => {
+                          if (!res) return;
+                          setVaultFolderName(res.folderName);
+                          onNotify(`Saved ${res.count} .md sheets to "${res.folderName}"`);
+                        })
+                        .catch((err) => {
+                          const msg =
+                            err instanceof Error ? err.message : 'Could not write to folder.';
+                          setImportError(msg);
+                        })
+                        .finally(() => setVaultSyncing(false));
+                    }}
+                  >
+                    Change folder
+                  </button>
+                  <button
+                    type="button"
+                    className="subtle-btn"
+                    disabled={vaultSyncing}
+                    onClick={() => {
+                      void clearSavedVaultFolder().then(() => {
+                        setVaultFolderName(null);
+                        onNotify('Disconnected local folder');
+                      });
+                    }}
+                  >
+                    Disconnect
+                  </button>
+                </>
+              )}
+            </div>
+          )}
           {importError && (
             <div className="settings-feedback is-error" role="alert">
               {importError}
