@@ -397,11 +397,7 @@ export const App: React.FC = () => {
       // Alt+B -> Toggle Notes <-> Bookmarks (avoids ⌘B bold and ⌘⇧B Chrome bookmarks bar)
       if (ev.altKey && !mod && ev.code === 'KeyB') {
         ev.preventDefault();
-        setView((prev) => {
-          const next = prev === 'bookmarks' ? 'notes' : 'bookmarks';
-          lastWorkspaceViewRef.current = next;
-          return next;
-        });
+        selectWorkspaceView(view === 'bookmarks' ? 'notes' : 'bookmarks');
         return;
       }
 
@@ -412,7 +408,7 @@ export const App: React.FC = () => {
           const target = state.meta.notes[digit - 1];
           if (target) {
             ev.preventDefault();
-            setView('notes');
+            selectWorkspaceView('notes');
             commitState((prev) => ({
               ...prev,
               meta: {
@@ -427,7 +423,7 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, searchOpen, settingsOpen, state, commitState]);
+  }, [view, searchOpen, settingsOpen, state, commitState, selectWorkspaceView]);
 
   const activeNote = useMemo<NoteMeta | undefined>(() => {
     if (!state) return undefined;
@@ -503,7 +499,7 @@ export const App: React.FC = () => {
 
   const handleSelectNote = useCallback(
     (noteId: string) => {
-      setView('notes');
+      selectWorkspaceView('notes');
       commitState((prev) => ({
         ...prev,
         meta: {
@@ -512,7 +508,7 @@ export const App: React.FC = () => {
         },
       }));
     },
-    [commitState]
+    [commitState, selectWorkspaceView]
   );
 
   const handleAddNote = useCallback(() => {
@@ -1116,7 +1112,7 @@ export const App: React.FC = () => {
           }
           onSendBookmarkToTask={handleSendBookmarkToTask}
           onNotify={showNotice}
-          onBackToNotes={() => setView('notes')}
+          onBackToNotes={() => selectWorkspaceView('notes')}
         />
       )}
 

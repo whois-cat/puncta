@@ -624,11 +624,14 @@ export async function createBookmarkFolder(title: string, targetParentId?: strin
 
   const tree = await chrome.bookmarks.getTree();
   const children = tree[0]?.children ?? [];
+  const otherRoot = children.find((c) => c.folderType === 'other');
   const resolvedParentId =
     targetParentId ??
+    otherRoot?.id ??
     resolvePairedRootId(children, children[0]?.id ?? '', 'other') ??
     children[1]?.id ??
     children[0]?.id;
+  if (!resolvedParentId) return false;
   await chrome.bookmarks.create({
     parentId: resolvedParentId,
     title: cleanTitle,

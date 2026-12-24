@@ -493,11 +493,14 @@ export function mergeStatesPerNote(
     const syncNote = syncNotesById.get(id);
 
     if (localNote && syncNote) {
-      const useLocal = localNote.updatedAt >= syncNote.updatedAt;
+      const localHasContent = Object.prototype.hasOwnProperty.call(localState.contents, id);
+      const syncHasContent = Object.prototype.hasOwnProperty.call(syncState.contents, id);
+      const useLocal =
+        !syncHasContent || (localHasContent && localNote.updatedAt >= syncNote.updatedAt);
       const chosenNote = useLocal ? localNote : syncNote;
       const chosenContent = useLocal
-        ? (Object.prototype.hasOwnProperty.call(localState.contents, id) ? localState.contents[id] : '')
-        : (Object.prototype.hasOwnProperty.call(syncState.contents, id) ? syncState.contents[id] : '');
+        ? (localHasContent ? localState.contents[id] : '')
+        : (syncHasContent ? syncState.contents[id] : '');
       mergedNotes.push(chosenNote);
       mergedContents[id] = chosenContent;
     } else if (localNote) {
@@ -683,23 +686,27 @@ function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | nul
     return null;
   }
 
-  const intactNotes: NoteMeta[] = [];
-  const intactIds = new Set<string>();
+  const hydratedNotes: NoteMeta[] = [];
   const contents: Record<string, string> = {};
+  let intactCount = 0;
   for (const note of notes) {
     const assembled = reassembleNoteFromStorage(note.id, raw);
-    // Skip notes whose chunks are missing/corrupt so partial sync state never overwrites valid local content with ''
-    if (!assembled) continue;
-    intactNotes.push(note);
-    intactIds.add(note.id);
-    contents[note.id] = assembled.content;
+    if (assembled) {
+      intactCount += 1;
+      hydratedNotes.push(note);
+      contents[note.id] = assembled.content;
+    } else {
+      // Keep note entry in meta with updatedAt=0 and omit from contents so mergeStatesPerNote
+      // preserves valid local content instead of treating a missing sync chunk as a remote deletion.
+      hydratedNotes.push({ ...note, updatedAt: 0 });
+    }
   }
 
-  if (intactNotes.length === 0) {
+  if (intactCount === 0) {
     return null;
   }
 
-  const settings = sanitizeSettings(rawMeta.settings, intactNotes[0].id, intactIds);
+  const settings = sanitizeSettings(rawMeta.settings, hydratedNotes[0].id, seenIds);
   const updatedAt =
     typeof rawMeta.updatedAt === 'number' && Number.isFinite(rawMeta.updatedAt)
       ? rawMeta.updatedAt
@@ -709,7 +716,7 @@ function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | nul
 
   const meta: MetaRecord = {
     version: 1,
-    notes: intactNotes,
+    notes: hydratedNotes,
     settings,
     updatedAt,
     writerId,
@@ -1049,14 +1056,14 @@ export class HybridStorageManager {
     if (this.localTimer !== null) window.clearTimeout(this.localTimer);
     this.localTimer = window.setTimeout(() => {
       this.localTimer = null;
-      void this.flushToLocal(stamped);
+      void this.flushToLocal(this.latestState ?? stamped);
     }, LOCAL_DEBOUNCE_MS);
 
     if (hasChromeStorage() && !isLocalOnly) {
       if (this.syncTimer !== null) window.clearTimeout(this.syncTimer);
       this.syncTimer = window.setTimeout(() => {
         this.syncTimer = null;
-        void this.flushToChromeSync(stamped);
+        void this.flushToChromeSync(this.latestState ?? stamped);
       }, SYNC_DEBOUNCE_MS);
     }
   }
@@ -1067,9 +1074,16 @@ export class HybridStorageManager {
         this.saveImmediateFallback(state);
         return;
       }
+      // If a newer state was already written (e.g. via flushNow), skip stale write/cleanup
+      if (this.latestState && this.latestState.meta.updatedAt > state.meta.updatedAt) {
+        return;
+      }
       const flat = flattenStateToStorage(state);
       // Write new chunks first so an interrupted write never leaves meta pointing to deleted chunks
       await chrome.storage.local.set(flat);
+      if (this.latestState && this.latestState.meta.updatedAt > state.meta.updatedAt) {
+        return;
+      }
       const existing = await chrome.storage.local.get(null);
       const staleKeys = this.collectStaleKeys(state, Object.keys(existing));
       if (staleKeys.length > 0) {
@@ -1138,7 +1152,9 @@ export class HybridStorageManager {
             await chrome.storage.sync.remove(staleKeys);
           }
         } catch (firstErr) {
-          if (staleKeys.length > 0) {
+          const errMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
+          const isQuotaError = /quota|bytes|max_items/i.test(errMsg);
+          if (isQuotaError && staleKeys.length > 0) {
             await chrome.storage.sync.remove(staleKeys);
             await chrome.storage.sync.set(flat);
           } else {
