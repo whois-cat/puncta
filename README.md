@@ -1,77 +1,141 @@
-# Puncta
+<div align="center">
+  <img src="public/icons/icon128.png" width="76" height="76" alt="Puncta icon" />
+  <h1>Puncta</h1>
+  <p><strong>Close the 47 mental tabs.</strong><br/>
+  A calm, 100% offline Chrome New Tab for brain dumps, zero-guilt daily routines, Pomodoro sprints, tidy bookmarks, and 1-click Obsidian export.</p>
 
-A calm, **100% local-first** Chrome New Tab extension (Manifest V3) that combines a minimalist Markdown scratchpad, a native Chrome Bookmarks organizer, a Pomodoro focus timer, and a circular task-completion dot heatmap.
+  <p>
+    <img src="https://img.shields.io/badge/Manifest-V3-16161a?style=flat-square" alt="Manifest V3" />
+    <img src="https://img.shields.io/badge/Network-connect--src%20'none'-F5C518?style=flat-square&labelColor=16161a" alt="Zero network CSP" />
+    <img src="https://img.shields.io/badge/Obsidian-1--Click%20.md%20Export-7c3aed?style=flat-square" alt="Obsidian Export" />
+    <img src="https://img.shields.io/badge/TypeScript-Strict-3178c6?style=flat-square" alt="TypeScript Strict" />
+    <img src="https://img.shields.io/badge/Tests-52%2F52%20Passing-16a34a?style=flat-square" alt="52 Tests Passing" />
+    <img src="https://img.shields.io/badge/License-MIT-52525b?style=flat-square" alt="MIT License" />
+  </p>
 
-No accounts. No servers. No telemetry. Zero outbound network requests — enforced by Chrome's Content Security Policy (`connect-src 'none'`).
+  <p>
+    <a href="#why-this-exists">Why this exists</a> ·
+    <a href="#built-for-scattered-brains-adhd-friendly">ADHD Flow</a> ·
+    <a href="#obsidian--local-folder-export">Obsidian</a> ·
+    <a href="#architecture--engineering-notes">Architecture</a> ·
+    <a href="#install--build-from-source">Build from Source</a>
+  </p>
+</div>
 
-![Puncta workflow demo](docs/media/demo-workflow.gif)
+<br/>
+
+<div align="center">
+  <img src="docs/media/demo-workflow.gif" alt="Puncta workflow demo" width="880" />
+</div>
+
+---
+
+## Why this exists
+
+Opening a new tab shouldn't feel like walking into Times Square.
+
+Most New Tab extensions want your email, ping third-party favicon servers, ship 40 MB of stock wallpapers, and shove weather widgets, crypto tickers, and AI chat sidebars in your face before you even remember why you opened the tab.
+
+**Puncta does the opposite.** You open a tab, dump whatever is burning mental RAM into Markdown, launch a 25-minute sprint, or grab a bookmark from a board that doesn't look like a 2009 crime scene. Zero accounts. Zero servers. Zero tracking — enforced at the browser level with `connect-src 'none'`.
+
+---
+
+## Built for scattered brains (ADHD-friendly)
+
+Designed around how real, distracted brains actually use a browser:
+
+- **Zero-friction `Inbox`:** A stray thought hits mid-task? Open a tab, dump it in 2 seconds, get right back to work. Your brain is for thinking, not hoarding reminders.
+- **Zero-guilt `Routine` (`Daily` auto-reset):** Mark any sheet as `Daily`. Every morning, checked circles quietly reset to open — no red "OVERDUE" badges, no manual recreating, no guilt spiral. Your completed dots stay banked in your heatmap.
+- **Short `Today` + separate `Ideas`:** Keep today's list to 1–3 real things. Park random side-project sparks and code snippets one tab away so they stop hijacking your focus.
+- **One-click focus mode (`• Hide all` / `⌘.`):** Wipe the screen clean into a customizable **Pomodoro timer** (backed by `chrome.alarms`, so it survives closing the tab) + a circular GitHub-style dot heatmap that actually gives you visual dopamine for finishing small steps.
+
+<div align="center">
+  <img src="docs/media/demo-adhd-focus.gif" alt="Inbox brain dump to Pomodoro focus demo" width="880" />
+</div>
+
+---
+
+## Obsidian & Local Folder Export
+
+Love browser scratchpads, but keep your real knowledge base in **Obsidian** (or plain local `.md` files)? Same.
+
+- **1-click Vault Export:** Go to **Settings → Data → Obsidian / Local Folder** and pick any folder inside your Obsidian Vault (e.g., `MyVault/Puncta/`).
+- **Clean, standard Markdown:** Puncta writes one `.md` file per sheet (`Today.md`, `Routine.md`, `Inbox.md`, `Ideas.md`) with standard `- [ ]` / `- [x]` checkboxes, quotes, fenced code blocks, and `<details>` toggles.
+- **Strictly non-destructive:** Uses Chrome's native **File System Access API** — zero extra permissions in `manifest.json`, zero cloud middlemen, and **never deletes** existing files in your vault.
+- **Portable anytime:** Also supports 1-click `.md` download, clipboard copy, and full `.json` backup/restore.
 
 ---
 
 ## Screenshots
 
-| Notes (Light) | Notes (Dark) |
-| --- | --- |
-| ![Notes in Light mode](docs/media/notes-light.png) | ![Notes in Dark mode](docs/media/notes-dark.png) |
-
-| Bookmarks Board (Pinned Side-Rail, Pages & Folders) | Hide all (Pomodoro & Circular Dot Stats) |
-| --- | --- |
-| ![Bookmarks board](docs/media/bookmarks-light.png) | ![Hide all focus timer and dot heatmap](docs/media/hide-all-focus.png) |
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Notes — Light (Ceramic + Moment Yellow)</strong><br/><br/>
+      <img src="docs/media/notes-light.png" alt="Notes in Light mode" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Notes — Dark</strong><br/><br/>
+      <img src="docs/media/notes-dark.png" alt="Notes in Dark mode" />
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <strong>Bookmarks — Hover Side-Rail, Pages & Compact Folders</strong><br/><br/>
+      <img src="docs/media/bookmarks-light.png" alt="Bookmarks board" />
+    </td>
+    <td align="center" width="50%">
+      <strong>Hide all — Pomodoro Timer & Circular Dot Heatmap</strong><br/><br/>
+      <img src="docs/media/hide-all-focus.png" alt="Hide all focus timer and dot heatmap" />
+    </td>
+  </tr>
+</table>
 
 <details>
-<summary>Focus & Dot Heatmap demo (Day / Week / Month / Year)</summary>
-
-![Puncta focus timer and dot heatmap demo](docs/media/demo-focus.gif)
-
+<summary><strong>Preview: Day / Week / Month / Year dot heatmap switching</strong></summary>
+<br/>
+<div align="center">
+  <img src="docs/media/demo-focus.gif" alt="Focus timer and dot heatmap scales demo" width="820" />
+</div>
 </details>
 
 ---
 
-## Built for ADHD & Low-Friction Focus
+## Architecture & Engineering Notes
 
-Puncta is intentionally structured around how scattered brains actually work in a browser:
+Puncta is built with **strict TypeScript**, **only 2 runtime dependency families** (`react` + `@tiptap`), **52 unit tests**, and **byte-for-byte deterministic builds**.
 
-- **Instant `Inbox` brain dump:** Open a new tab and drop stray thoughts, errands, or links in 2 seconds before they derail your current task.
-- **Zero-guilt `Routine` (auto-daily reset):** Mark your repeating habits sheet as `Daily` — checked circles quietly uncheck every morning with no overdue red badges or manual copying.
-- **Short `Today` + separate `Ideas`:** Keep today's 1–3 priorities calm while parking random sparks and code snippets one tab away.
-- **Visual time & dopamine loop (`• Hide all` / `⌘.`):** Hide everything with one click to start a customizable Pomodoro timer (`chrome.alarms`, survives tab closes) and watch your completed circular dots fill a GitHub-style heatmap.
+```mermaid
+flowchart LR
+  UI["New Tab UI<br/>(React 18 + Lazy TipTap)"] --> Storage["HybridStorageManager<br/>(Unicode Chunking + Per-Note Merge)"]
+  UI --> BM["Native Chrome Bookmarks<br/>(Direct CRUD + 5s Undo + Scope Safety)"]
+  UI --> Pomo["Pomodoro Engine<br/>(chrome.alarms Background Worker)"]
+  Storage --> Local["chrome.storage.local<br/>(Always Primary)"]
+  Storage -. "Optional (Off in Local-Only)" .-> Sync["chrome.storage.sync<br/>(8 KB/item · 100 KB cap)"]
+  UI -. "1-Click Export" .-> Vault["Obsidian / Local Folder<br/>(File System Access API)"]
+```
 
-![Inbox brain dump to Pomodoro focus demo](docs/media/demo-adhd-focus.gif)
-
----
-
-## Why Puncta?
-
-Most New Tab extensions pull remote wallpapers, ping third-party favicon APIs, bundle analytics SDKs, or require cloud accounts. Puncta is built around strict local guarantees:
+### Security & Reliability Highlights
 
 - **Provable zero-network isolation:** Manifest V3 CSP locks down `connect-src 'none'; script-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self'`.
-- **Local-only favicons:** Reads site icons exclusively from Chrome's built-in `/_favicon/` cache — zero third-party favicon pings.
-- **Tiny, auditable dependency tree:** Only `react` and `@tiptap` at runtime. Deterministic builds (`npm ci && npm run build`) produce byte-for-byte identical output.
-- **Opt-in permissions:** Requires only `storage` and `alarms` (zero install warning). Bookmarks (`bookmarks`, `favicon`) and OS timer alerts (`notifications`) are requested only if you turn them on.
-- **True Local-only mode:** Toggle Chrome Sync off anytime to keep 100% of your data in `chrome.storage.local`.
-
----
-
-## Features
-
-- **Markdown Notes:** Clean GFM scratchpad with circular task checkboxes, headings, dividers, quotes, collapsible `<details>` toggles, fenced code blocks with one-click copy, and slash commands (`/`).
-- **Per-sheet Daily Reset:** Mark any sheet (e.g., *Routine*) as `Daily` to automatically uncheck completed tasks every morning while keeping your completion history.
-- **Native Chrome Bookmarks Board:** Direct CRUD over your real Chrome bookmarks (with 5-second Undo), Pinned links with hover side-rail grouping, clean 2-column Pages, compact Folder cards with mini-favicon previews, and Chrome 134+ Account/Local sync-scope safety.
-- **Focus & Dot Stats (`• Hide all` / `⌘.`):** Distraction-free view with a customizable Pomodoro timer backed by `chrome.alarms` (survives tab closes) and a GitHub-style circular task-completion heatmap (`Day` / `Week` / `Month` / `Year`).
-- **Obsidian / Local Folder Export & Backups:** Write one clean `.md` file per sheet directly into your Obsidian Vault (or any local folder) in 1 click via the browser's File System Access API (non-destructive, zero extra permissions), or export `.md` / full `.json` backups anytime.
-- **Customizable & Quiet:** System/Light/Dark themes, Ceramic gray or Pure white canvas, 4 font sizes, 6 accent presets + custom hex color, configurable start view (`Notes` / `Bookmarks` / `Last used`), and optional hover-to-switch tabs.
+- **Local-only favicons:** Reads site icons strictly from Chrome's built-in `/_favicon/` cache — zero outbound favicon requests.
+- **Resilient sync engine (`src/storage/hybridStorage.ts`):** Unicode-safe code-point chunking (`syncChunker.ts`), write-before-cleanup ordering, corrupt-chunk protection, per-note timestamp merge across tabs, and automatic fallback to `chrome.storage.local` if Chrome Sync hits its 100 KB / 8 KB-per-item limits.
+- **Hardened Markdown & URLs:** Strict AST parsing (`markdownCodec.ts`) with depth-capped `<details>` nesting, prototype-pollution guards (`FORBIDDEN_KEYS`), and URL sanitization (`http:`, `https:`, `mailto:` only).
+- **Chrome 134+ Bookmark Scope Safety:** Respects Account vs. Local bookmark roots when decluttering or moving folders so nothing crosses sync boundaries silently.
+- **Code-split New Tab startup:** Heavy modules (`PunctaEditor`, `ZenOverlay`, `SettingsModal`, `CommandSearch`) are lazy-loaded via `React.lazy` so opening a new tab stays snappy.
+- **Reproducible CI Releases:** GitHub Actions runs `npm ci && npm test && npm run build` on every push and attaches reproducible `.zip` + `SHA-256` checksums on tagged releases.
 
 ---
 
 ## Permissions & Privacy
 
-| Permission | Scope | Purpose |
+| Permission | Scope | Why it's here |
 | --- | --- | --- |
-| `storage` | Required | Stores notes, settings, dot stats, and Pomodoro state in `chrome.storage.local` (and optionally `chrome.storage.sync`). |
-| `alarms` | Required | Runs the local Pomodoro timer in the background so sessions finish even if the New Tab is closed. |
-| `bookmarks` | Optional (opt-in) | Reads and organizes your Chrome bookmarks when you enable the Bookmarks tab. |
-| `favicon` | Optional (opt-in) | Reads Chrome's local `/_favicon/` cache for bookmark icons without external network requests. |
-| `notifications` | Optional (opt-in) | Shows a local static OS notification when a Pomodoro focus or break session ends. |
+| `storage` | Required | Stores your notes, settings, dot stats, and timer state locally (and optionally via Chrome Sync). |
+| `alarms` | Required | Keeps the Pomodoro timer ticking in the background even if you close the New Tab. Zero install warning. |
+| `bookmarks` | Optional (opt-in) | Reads and organizes your Chrome bookmarks only if you turn on the Bookmarks tab. |
+| `favicon` | Optional (opt-in) | Pulls site icons from Chrome's local `/_favicon/` cache without touching the network. |
+| `notifications` | Optional (opt-in) | Fires a static local OS notification when a Pomodoro session ends (only if enabled in Settings). |
 
 Read the full [Privacy Policy](PRIVACY.md) and [Security Policy](SECURITY.md).
 
@@ -79,13 +143,16 @@ Read the full [Privacy Policy](PRIVACY.md) and [Security Policy](SECURITY.md).
 
 ## Keyboard Shortcuts
 
-- `⌘K` / `Ctrl+K` — Quick search across sheets, tasks, and bookmarks
-- `⌘.` / `Ctrl+.` — Toggle **Hide all** (Pomodoro timer & dot stats)
-- `Alt+B` — Switch between **Notes** and **Bookmarks**
-- `/` — Insert block (divider, toggle, quote, code block) on an empty line in Notes
-- `Esc` — Close modals or exit **Hide all**
+*(Bound to physical `KeyboardEvent.code` keys — works seamlessly on non-Latin keyboard layouts.)*
 
-*(Shortcuts use physical `KeyboardEvent.code` keys, so they work across non-Latin keyboard layouts.)*
+| Shortcut | Action |
+| --- | --- |
+| `⌘K` / `Ctrl+K` | Quick search across sheets, tasks, and bookmarks |
+| `⌘.` / `Ctrl+.` | Toggle **Hide all** (Pomodoro timer & dot stats) |
+| `Alt+B` | Switch between **Notes** and **Bookmarks** |
+| `Alt+1` – `Alt+7` | Jump directly to a note sheet |
+| `/` | Insert block (divider, toggle, quote, code block) on an empty line |
+| `Esc` | Close modals or exit **Hide all** |
 
 ---
 
@@ -102,22 +169,22 @@ npm run build
 ```
 
 1. Open `chrome://extensions` in Chrome (or any Chromium browser).
-2. Enable **Developer mode** (top right).
-3. Click **Load unpacked** and select the generated `dist/` folder.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and select `dist/`.
 
-### Packaging a Chrome Web Store `.zip`
+### Build a Chrome Web Store `.zip`
 
 ```bash
 npm run zip
 ```
 
-This runs `tsc --noEmit && vite build`, removes any stale archive, strips macOS metadata (`.DS_Store` and extra attributes), and outputs `puncta-v<version>.zip` ready for Chrome Web Store upload or checksum verification against GitHub Releases.
+Builds `dist/`, strips macOS metadata (`.DS_Store` and extra file attributes), and outputs a reproducible `puncta-v<version>.zip` ready for Chrome Web Store upload or `sha256sum` verification against GitHub Releases.
 
 ---
 
 ## Anti-Bloat Pledge
 
-Puncta will stay a fast, offline-first personal scratchpad and bookmark workspace. No cloud accounts, no AI chat sidebars, no news/weather/crypto widgets, and no tracking.
+Puncta will stay a fast, offline personal scratchpad and bookmark workspace. No cloud accounts, no AI sidebars, no news/weather/crypto widgets, and no telemetry. Ever.
 
 ## License
 

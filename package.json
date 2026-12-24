@@ -3,7 +3,7 @@
   "version": "1.1.0",
   "license": "MIT",
   "type": "module",
-  "description": "Local-first minimalist Markdown new tab extension with circular task checkboxes, task dot heatmap, Pomodoro timer, and a calm Chrome bookmark board.",
+  "description": "Close the 47 mental tabs. 100% offline Chrome new tab with Markdown brain dump, auto-reset routines, Pomodoro, bookmarks & Obsidian export.",
   "homepage": "https://github.com/whois-cat/puncta",
   "repository": {
     "type": "git",
