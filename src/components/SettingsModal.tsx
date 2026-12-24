@@ -69,9 +69,18 @@ interface SettingsModalProps {
   onNotify: (msg: string) => void;
 }
 
+type SettingsTab = 'appearance' | 'behavior' | 'bookmarks' | 'data';
+
 const MAX_MD_IMPORT_BYTES = 512_000;
 const WARN_SYNC_IMPORT_BYTES = 90_000;
 const MAX_JSON_IMPORT_BYTES = 2_000_000;
+
+const TABS: ReadonlyArray<{ id: SettingsTab; label: string }> = [
+  { id: 'appearance', label: 'Appearance' },
+  { id: 'behavior', label: 'Behavior' },
+  { id: 'bookmarks', label: 'Bookmarks' },
+  { id: 'data', label: 'Data' },
+];
 
 const THEMES: ReadonlyArray<{ id: ThemeMode; label: string }> = [
   { id: 'system', label: 'System' },
@@ -80,8 +89,8 @@ const THEMES: ReadonlyArray<{ id: ThemeMode; label: string }> = [
 ];
 
 const CANVAS_TONES: ReadonlyArray<{ id: CanvasTone; label: string }> = [
-  { id: 'crisp', label: 'Ceramic gray' },
-  { id: 'soft', label: 'Pure white' },
+  { id: 'crisp', label: 'Ceramic' },
+  { id: 'soft', label: 'White' },
 ];
 
 const FONT_SIZES: ReadonlyArray<{ id: EditorFontSize; label: string }> = [
@@ -94,8 +103,32 @@ const FONT_SIZES: ReadonlyArray<{ id: EditorFontSize; label: string }> = [
 const DEFAULT_VIEWS: ReadonlyArray<{ id: DefaultViewMode; label: string }> = [
   { id: 'notes', label: 'Notes' },
   { id: 'bookmarks', label: 'Bookmarks' },
-  { id: 'last', label: 'Last used' },
+  { id: 'last', label: 'Last' },
 ];
+
+const PIN_LAYOUTS: ReadonlyArray<{ id: PinnedGroupsStyle; label: string }> = [
+  { id: 'rail', label: 'Side rail' },
+  { id: 'pods', label: 'Pods' },
+  { id: 'dock', label: 'Dock' },
+];
+
+const ToggleSwitch: React.FC<{
+  checked: boolean;
+  disabled?: boolean;
+  ariaLabel: string;
+  onChange: (checked: boolean) => void;
+}> = ({ checked, disabled, ariaLabel, onChange }) => (
+  <label className="settings-switch">
+    <input
+      type="checkbox"
+      checked={checked}
+      disabled={disabled}
+      aria-label={ariaLabel}
+      onChange={(ev) => onChange(ev.target.checked)}
+    />
+    <span className="settings-switch-slider" aria-hidden="true" />
+  </label>
+);
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
@@ -142,6 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
   const colorInputRef = useRef<HTMLInputElement>(null);
 
+  const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
   const [importError, setImportError] = useState<string | null>(null);
   const [importWarning, setImportWarning] = useState<string | null>(null);
 
@@ -220,7 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           setNotifPermGranted(false);
           if (res.denied) {
             setNotifHint(
-              'Notifications were denied. Enable alerts for Chrome in browser or system settings to use timer notifications.'
+              'Notifications were denied. Enable alerts for Chrome in browser or system settings.'
             );
           } else if (res.error) {
             setNotifHint(`Could not enable notifications: ${res.error}`);
@@ -253,7 +287,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   if (!isOpen) return null;
 
   const isCustomAccent = !isAccentPreset(accent) && isValidHexColor(accent);
-  const customHex = isCustomAccent ? accent : '#E5B324';
+  const customHex = isCustomAccent ? accent : '#F5C518';
   const usedKb = (syncStatus.bytesUsed / 1024).toFixed(1);
   const quotaKb = Math.round(syncStatus.quotaBytes / 1024);
   const pct = Math.min(100, Math.round((syncStatus.bytesUsed / syncStatus.quotaBytes) * 100));
@@ -269,9 +303,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
     if (file.size > MAX_MD_IMPORT_BYTES) {
       const sizeKb = Math.round(file.size / 1024);
-      setImportError(
-        `File is too large (${sizeKb} KB). Maximum Markdown import size is 512 KB.`
-      );
+      setImportError(`File is too large (${sizeKb} KB). Maximum Markdown import size is 512 KB.`);
       return;
     }
 
@@ -304,7 +336,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setImportWarning(null);
 
     if (file.size > MAX_JSON_IMPORT_BYTES) {
-      setImportError('Backup file is too large (maximum 2 MB).');
+      const sizeKb = Math.round(file.size / 1024);
+      setImportError(`Backup file is too large (${sizeKb} KB). Maximum JSON backup size is 2 MB.`);
       return;
     }
 
@@ -312,9 +345,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         const err = onImportFullBackup(reader.result);
-        if (err) {
-          setImportError(err);
-        }
+        if (err) setImportError(err);
       }
     };
     reader.onerror = () => {
@@ -323,466 +354,578 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     reader.readAsText(file);
   };
 
+  const runVaultExport = (picker: boolean) => {
+    setVaultSyncing(true);
+    setImportError(null);
+    const action =
+      picker || !vaultFolderName
+        ? pickAndExportToFolder(allNotes, allContents)
+        : syncToSavedFolder(allNotes, allContents);
+    void action
+      .then((res) => {
+        if (!res) return;
+        setVaultFolderName(res.folderName);
+        onNotify(`Saved ${res.count} .md sheets to "${res.folderName}"`);
+      })
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : 'Could not write to folder.';
+        setImportError(msg);
+      })
+      .finally(() => setVaultSyncing(false));
+  };
+
   return (
     <div
       className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Puncta Settings"
       onMouseDown={(ev) => {
         if (ev.target === ev.currentTarget) onClose();
       }}
     >
-      <div
-        className="modal-card settings-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settings-title"
-      >
-        <div className="modal-header">
-          <h2 id="settings-title">Settings</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close settings">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M4 4l8 8M12 4l-8 8"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
+      <div className="modal-card settings-modal settings-modal--craft">
+        <div className="settings-craft-header">
+          <div className="settings-craft-brand">
+            <span className="settings-brand-dot" aria-hidden="true" />
+            <h2>Settings</h2>
+          </div>
+          <button
+            type="button"
+            className="icon-close-btn"
+            onClick={onClose}
+            aria-label="Close settings"
+          >
+            ×
           </button>
         </div>
 
-        <div className="settings-section">
-          <div className="settings-label">Theme &amp; background</div>
-          <div className="segmented-control" role="radiogroup" aria-label="Theme">
-            {THEMES.map((item) => (
+        <div className="settings-pills-wrap">
+          <div className="settings-top-pills" role="tablist" aria-label="Settings sections">
+            {TABS.map((tab) => (
               <button
-                key={item.id}
+                key={tab.id}
                 type="button"
-                role="radio"
-                aria-checked={theme === item.id}
-                className={`segmented-btn${theme === item.id ? ' is-active' : ''}`}
-                onClick={() => onChangeTheme(item.id)}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                className={`settings-pill-btn${activeTab === tab.id ? ' is-active' : ''}`}
+                onClick={() => setActiveTab(tab.id)}
               >
-                {item.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="settings-subrow">
-            <div
-              className="segmented-control segmented-control--2"
-              role="radiogroup"
-              aria-label="Background tone"
-            >
-              {CANVAS_TONES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={canvasTone === item.id}
-                  className={`segmented-btn${canvasTone === item.id ? ' is-active' : ''}`}
-                  onClick={() => onChangeCanvasTone(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-
-            <div
-              className="segmented-control segmented-control--4"
-              role="radiogroup"
-              aria-label="Text size"
-            >
-              {FONT_SIZES.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={fontSize === item.id}
-                  className={`segmented-btn${fontSize === item.id ? ' is-active' : ''}`}
-                  onClick={() => onChangeFontSize(item.id)}
-                  title={`Text size ${item.label}`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="settings-section">
-          <div className="settings-label">New tab starts on</div>
-          <div className="segmented-control" role="radiogroup" aria-label="Default new tab view">
-            {DEFAULT_VIEWS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="radio"
-                aria-checked={defaultView === item.id}
-                className={`segmented-btn${defaultView === item.id ? ' is-active' : ''}`}
-                onClick={() => onChangeDefaultView(item.id)}
-              >
-                {item.label}
+                {tab.label}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="settings-section">
-          <div className="settings-label">Accent color</div>
-          <div className="accent-swatch-row" role="radiogroup" aria-label="Accent color">
-            {ACCENT_PRESETS.map((preset) => {
-              const isSelected = accent === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={isSelected}
-                  aria-label={preset.label}
-                  title={preset.label}
-                  className={`accent-swatch${isSelected ? ' is-selected' : ''}`}
-                  style={{
-                    ['--swatch-light' as string]: preset.light,
-                    ['--swatch-dark' as string]: preset.dark,
-                  }}
-                  onClick={() => onChangeAccent(preset.id)}
-                />
-              );
-            })}
+        <div className="settings-craft-body" role="tabpanel">
+          {activeTab === 'appearance' && (
+            <div className="settings-tab-stack">
+              <div className="settings-group">
+                <div className="settings-group-label">Theme &amp; Canvas</div>
+                <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Theme</span>
+                      <span className="settings-row-desc">Match system or lock light / dark</span>
+                    </div>
+                    <div className="settings-inline-seg" role="radiogroup" aria-label="Theme mode">
+                      {THEMES.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={theme === item.id}
+                          className={theme === item.id ? 'is-active' : ''}
+                          onClick={() => onChangeTheme(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isCustomAccent}
-              aria-label="Custom accent color"
-              title={isCustomAccent ? `Custom (${customHex})` : 'Pick custom color'}
-              className={`accent-swatch accent-swatch--custom${isCustomAccent ? ' is-selected' : ''}`}
-              style={isCustomAccent ? { background: customHex } : undefined}
-              onClick={() => colorInputRef.current?.click()}
-            >
-              {!isCustomAccent && '+'}
-            </button>
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Background tone</span>
+                      <span className="settings-row-desc">Soft ceramic gray or crisp white</span>
+                    </div>
+                    <div
+                      className="settings-inline-seg"
+                      role="radiogroup"
+                      aria-label="Background tone"
+                    >
+                      {CANVAS_TONES.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={canvasTone === item.id}
+                          className={canvasTone === item.id ? 'is-active' : ''}
+                          onClick={() => onChangeCanvasTone(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-            <input
-              ref={colorInputRef}
-              type="color"
-              className="visually-hidden"
-              value={customHex}
-              aria-label="Custom hex color picker"
-              onChange={(ev) => {
-                const val = ev.target.value;
-                if (isValidHexColor(val)) {
-                  onChangeAccent(val);
-                }
-              }}
-            />
-          </div>
-        </div>
-
-        {activeNote && (
-          <div className="settings-section">
-            <div className="settings-label">Sheet: {activeNote.title}</div>
-            <label className="settings-toggle-row">
-              <span>
-                <strong>Daily reset</strong>
-                <small>Uncheck completed tasks automatically each morning</small>
-              </span>
-              <input
-                type="checkbox"
-                checked={activeNote.dailyReset}
-                onChange={(ev) => onToggleDailyReset(activeNote.id, ev.target.checked)}
-              />
-            </label>
-            <div className="settings-actions-row">
-              <button
-                type="button"
-                className="subtle-btn"
-                onClick={() => onManualResetChecks(activeNote.id)}
-              >
-                Reset checkboxes now
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="settings-section">
-          <div className="settings-label">Optional tools</div>
-          <label className="settings-toggle-row">
-            <span>
-              <strong>Switch tabs on hover</strong>
-              <small>Glide across Notes, Bookmarks, and sheets without clicking</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={hoverSwitchTabs}
-              onChange={(ev) => onToggleHoverSwitchTabs(ev.target.checked)}
-            />
-          </label>
-          <label className="settings-toggle-row settings-toggle-row--spaced">
-            <span>
-              <strong>Offline calm quote</strong>
-              <small>Show a quiet quote on the Hide all screen</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={zenShowQuoteFallback}
-              onChange={(ev) => onToggleQuoteFallback(ev.target.checked)}
-            />
-          </label>
-          <label className="settings-toggle-row settings-toggle-row--spaced">
-            <span>
-              <strong>Group pinned links</strong>
-              <small>Organize pinned bookmarks into compact dock clusters (AI, Mail, Shop…)</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={enablePinnedGroups}
-              onChange={(ev) => onTogglePinnedGroups(ev.target.checked)}
-            />
-          </label>
-          {enablePinnedGroups && (
-            <div className="settings-sub-row">
-              <span className="settings-sub-label">Layout</span>
-              <div
-                className="segmented-control segmented-control--3"
-                role="radiogroup"
-                aria-label="Pinned groups layout"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={pinnedGroupsStyle === 'rail'}
-                  className={`segmented-btn${pinnedGroupsStyle === 'rail' ? ' is-active' : ''}`}
-                  onClick={() => onChangePinnedGroupsStyle('rail')}
-                >
-                  Side rail
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={pinnedGroupsStyle === 'pods'}
-                  className={`segmented-btn${pinnedGroupsStyle === 'pods' ? ' is-active' : ''}`}
-                  onClick={() => onChangePinnedGroupsStyle('pods')}
-                >
-                  Pods
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={pinnedGroupsStyle === 'dock'}
-                  className={`segmented-btn${pinnedGroupsStyle === 'dock' ? ' is-active' : ''}`}
-                  onClick={() => onChangePinnedGroupsStyle('dock')}
-                >
-                  Dock
-                </button>
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Text size</span>
+                      <span className="settings-row-desc">Scale editor typography</span>
+                    </div>
+                    <div className="settings-inline-seg" role="radiogroup" aria-label="Text size">
+                      {FONT_SIZES.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={fontSize === item.id}
+                          className={fontSize === item.id ? 'is-active' : ''}
+                          onClick={() => onChangeFontSize(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               </div>
-              {hasPinnedGroups && (
-                <button
-                  type="button"
-                  className="subtle-btn settings-sub-reset"
-                  onClick={onClearPinnedGroups}
-                  title="Remove all group assignments and return pinned links to ungrouped"
-                >
-                  Reset groups
-                </button>
-              )}
+
+              <div className="settings-group">
+                <div className="settings-group-label">Accent</div>
+                <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Highlight color</span>
+                      <span className="settings-row-desc">Checkboxes, active edges &amp; dots</span>
+                    </div>
+                    <div className="accent-swatch-row" role="radiogroup" aria-label="Accent color">
+                      {ACCENT_PRESETS.map((preset) => {
+                        const isSelected = accent === preset.id;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            aria-label={preset.label}
+                            title={preset.label}
+                            className={`accent-swatch${isSelected ? ' is-selected' : ''}`}
+                            style={{
+                              ['--swatch-light' as string]: preset.light,
+                              ['--swatch-dark' as string]: preset.dark,
+                            }}
+                            onClick={() => onChangeAccent(preset.id)}
+                          />
+                        );
+                      })}
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={isCustomAccent}
+                        aria-label="Custom accent color"
+                        title={isCustomAccent ? `Custom (${customHex})` : 'Pick custom color'}
+                        className={`accent-swatch accent-swatch--custom${isCustomAccent ? ' is-selected' : ''}`}
+                        style={isCustomAccent ? { background: customHex } : undefined}
+                        onClick={() => colorInputRef.current?.click()}
+                      >
+                        {!isCustomAccent && '+'}
+                      </button>
+                      <input
+                        ref={colorInputRef}
+                        type="color"
+                        className="visually-hidden"
+                        value={customHex}
+                        aria-label="Custom hex color picker"
+                        onChange={(ev) => {
+                          if (isValidHexColor(ev.target.value)) onChangeAccent(ev.target.value);
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
-          <label className="settings-toggle-row settings-toggle-row--spaced">
-            <span>
-              <strong>Send bookmarks to tasks</strong>
-              <small>Show a quick button on pages &amp; bookmarks to add them as tasks</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={showBookmarkToTaskAction}
-              onChange={(ev) => onToggleBookmarkToTask(ev.target.checked)}
-            />
-          </label>
-          <label className="settings-toggle-row settings-toggle-row--spaced">
-            <span>
-              <strong>Pomodoro system alerts</strong>
-              <small>Show a Chrome notification when a focus or break timer finishes</small>
-            </span>
-            <input
-              type="checkbox"
-              checked={Boolean(pomo?.notificationsEnabled && notifPermGranted)}
-              disabled={!pomo || notifRequesting}
-              onChange={(ev) => void handleTogglePomoAlerts(ev.target.checked)}
-            />
-          </label>
-          {notifHint && (
-            <div className="settings-feedback is-error" role="status">
-              {notifHint}
+
+          {activeTab === 'behavior' && (
+            <div className="settings-tab-stack">
+              <div className="settings-group">
+                <div className="settings-group-label">Navigation</div>
+                <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">New tab starts on</span>
+                      <span className="settings-row-desc">Default screen when opening a tab</span>
+                    </div>
+                    <div
+                      className="settings-inline-seg"
+                      role="radiogroup"
+                      aria-label="Default new tab view"
+                    >
+                      {DEFAULT_VIEWS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={defaultView === item.id}
+                          className={defaultView === item.id ? 'is-active' : ''}
+                          onClick={() => onChangeDefaultView(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Switch tabs on hover</span>
+                      <span className="settings-row-desc">
+                        Glide across Notes, Bookmarks &amp; sheets without clicking
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={hoverSwitchTabs}
+                      ariaLabel="Switch tabs on hover"
+                      onChange={onToggleHoverSwitchTabs}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="settings-group">
+                <div className="settings-group-label">
+                  Focus &amp; {activeNote ? `Sheet (${activeNote.title})` : 'Routine'}
+                </div>
+                <div className="settings-group-card">
+                  {activeNote && (
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <span className="settings-row-title">Daily reset · {activeNote.title}</span>
+                        <span className="settings-row-desc">
+                          Uncheck completed circles automatically every morning
+                        </span>
+                      </div>
+                      <div className="settings-row-actions">
+                        <button
+                          type="button"
+                          className="subtle-btn"
+                          onClick={() => onManualResetChecks(activeNote.id)}
+                        >
+                          Reset now
+                        </button>
+                        <ToggleSwitch
+                          checked={activeNote.dailyReset}
+                          ariaLabel={`Daily reset for ${activeNote.title}`}
+                          onChange={(checked) => onToggleDailyReset(activeNote.id, checked)}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Pomodoro system alerts</span>
+                      <span className="settings-row-desc">
+                        Local OS notification when a focus or break timer ends
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={Boolean(pomo?.notificationsEnabled && notifPermGranted)}
+                      disabled={!pomo || notifRequesting}
+                      ariaLabel="Pomodoro system alerts"
+                      onChange={(checked) => void handleTogglePomoAlerts(checked)}
+                    />
+                  </div>
+
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Offline calm quote</span>
+                      <span className="settings-row-desc">
+                        Show a quiet line on the Hide all screen
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={zenShowQuoteFallback}
+                      ariaLabel="Offline calm quote"
+                      onChange={onToggleQuoteFallback}
+                    />
+                  </div>
+                </div>
+                {notifHint && (
+                  <div className="settings-feedback is-error" role="status">
+                    {notifHint}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'bookmarks' && (
+            <div className="settings-tab-stack">
+              <div className="settings-group">
+                <div className="settings-group-label">Pinned Links</div>
+                <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Group pinned links</span>
+                      <span className="settings-row-desc">
+                        Organize pinned sites into clusters (AI, Mail, Dev, Media…)
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={enablePinnedGroups}
+                      ariaLabel="Group pinned links"
+                      onChange={onTogglePinnedGroups}
+                    />
+                  </div>
+
+                  {enablePinnedGroups && (
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <span className="settings-row-title">Groups layout</span>
+                        <span className="settings-row-desc">How pinned clusters are displayed</span>
+                      </div>
+                      <div
+                        className="settings-inline-seg"
+                        role="radiogroup"
+                        aria-label="Pinned groups layout"
+                      >
+                        {PIN_LAYOUTS.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={pinnedGroupsStyle === item.id}
+                            className={pinnedGroupsStyle === item.id ? 'is-active' : ''}
+                            onClick={() => onChangePinnedGroupsStyle(item.id)}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {enablePinnedGroups && hasPinnedGroups && (
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <span className="settings-row-title">Reset group assignments</span>
+                        <span className="settings-row-desc">
+                          Returns pinned links to ungrouped without unpinning them
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="subtle-btn"
+                        onClick={onClearPinnedGroups}
+                      >
+                        Reset groups
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="settings-group">
+                <div className="settings-group-label">Actions</div>
+                <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Send bookmarks to tasks</span>
+                      <span className="settings-row-desc">
+                        Show a quick button on pages &amp; bookmarks to add them to Notes
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={showBookmarkToTaskAction}
+                      ariaLabel="Send bookmarks to tasks"
+                      onChange={onToggleBookmarkToTask}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {activeTab === 'data' && (
+            <div className="settings-tab-stack">
+              <div className="settings-group">
+                <div className="settings-group-label">Storage &amp; Privacy</div>
+                <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Local-only mode</span>
+                      <span className="settings-row-desc">
+                        Store everything on this device only (disables Chrome Sync)
+                      </span>
+                    </div>
+                    <ToggleSwitch
+                      checked={localOnly}
+                      ariaLabel="Local-only mode"
+                      onChange={onToggleLocalOnly}
+                    />
+                  </div>
+
+                  <div className="settings-row settings-row--stack">
+                    <div className="settings-quota-head">
+                      <span className="settings-row-title">
+                        {isLocalOnlyStatus ? 'Local storage' : 'Chrome Sync quota'}
+                      </span>
+                      <span className="settings-row-desc">
+                        {usedKb} / {quotaKb} KB ({pct}%)
+                      </span>
+                    </div>
+                    <div className="quota-track" aria-hidden="true">
+                      <div
+                        className={`quota-fill${pct >= 80 ? ' is-warn' : ''}`}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {isFolderSyncSupported() && (
+                <div className="settings-group">
+                  <div className="settings-group-label">Obsidian / Local Folder</div>
+                  <div className="settings-group-card">
+                    <div className="settings-row">
+                      <div className="settings-row-info">
+                        <span className="settings-row-title">
+                          {vaultFolderName ? `Connected: ${vaultFolderName}` : 'Export to folder'}
+                        </span>
+                        <span className="settings-row-desc">
+                          Writes one .md file per sheet. Never deletes existing files.
+                        </span>
+                      </div>
+                      <div className="settings-row-actions">
+                        <button
+                          type="button"
+                          className="subtle-btn settings-btn-accent"
+                          disabled={vaultSyncing}
+                          onClick={() => runVaultExport(false)}
+                        >
+                          {vaultSyncing
+                            ? 'Saving…'
+                            : vaultFolderName
+                              ? 'Save now'
+                              : 'Choose folder'}
+                        </button>
+                        {vaultFolderName && (
+                          <>
+                            <button
+                              type="button"
+                              className="subtle-btn"
+                              disabled={vaultSyncing}
+                              onClick={() => runVaultExport(true)}
+                            >
+                              Change
+                            </button>
+                            <button
+                              type="button"
+                              className="subtle-btn"
+                              disabled={vaultSyncing}
+                              onClick={() => {
+                                void clearSavedVaultFolder().then(() => {
+                                  setVaultFolderName(null);
+                                  onNotify('Disconnected local folder');
+                                });
+                              }}
+                            >
+                              Disconnect
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="settings-group">
+                <div className="settings-group-label">Markdown &amp; Backups</div>
+                <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-actions-row">
+                      <button type="button" className="subtle-btn" onClick={onCopyActiveMarkdown}>
+                        Copy active .md
+                      </button>
+                      <button type="button" className="subtle-btn" onClick={onExportActiveMarkdown}>
+                        Export active .md
+                      </button>
+                      <button type="button" className="subtle-btn" onClick={onExportAllMarkdown}>
+                        Export all (.md)
+                      </button>
+                      <button
+                        type="button"
+                        className="subtle-btn"
+                        onClick={() => mdFileInputRef.current?.click()}
+                      >
+                        Import .md
+                      </button>
+                      <button type="button" className="subtle-btn" onClick={onExportFullBackup}>
+                        Backup (.json)
+                      </button>
+                      <button
+                        type="button"
+                        className="subtle-btn"
+                        onClick={() => jsonFileInputRef.current?.click()}
+                      >
+                        Restore (.json)
+                      </button>
+                      <input
+                        ref={mdFileInputRef}
+                        type="file"
+                        accept=".md,.markdown,.txt,text/markdown,text/plain"
+                        className="visually-hidden"
+                        onChange={handleMdFileChange}
+                      />
+                      <input
+                        ref={jsonFileInputRef}
+                        type="file"
+                        accept=".json,application/json"
+                        className="visually-hidden"
+                        onChange={handleJsonFileChange}
+                      />
+                    </div>
+                  </div>
+                </div>
+                {importError && (
+                  <div className="settings-feedback is-error" role="alert">
+                    {importError}
+                  </div>
+                )}
+                {importWarning && (
+                  <div className="settings-feedback is-warn" role="status">
+                    {importWarning}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </div>
 
-        <div className="settings-section">
-          <div className="settings-label">Data &amp; Markdown</div>
-          <div className="settings-actions-row">
-            <button type="button" className="subtle-btn" onClick={onCopyActiveMarkdown}>
-              Copy active .md
-            </button>
-            <button type="button" className="subtle-btn" onClick={onExportActiveMarkdown}>
-              Export active .md
-            </button>
-            <button type="button" className="subtle-btn" onClick={onExportAllMarkdown}>
-              Export all (.md)
-            </button>
+        <div className="settings-craft-footer">
+          <span className="settings-footer-status">
+            <span className={`settings-status-dot${isLocalOnlyStatus ? ' is-local' : ''}`} />
+            {isLocalOnlyStatus
+              ? `Local-only · ${usedKb} KB`
+              : `Chrome Sync · ${usedKb} / ${quotaKb} KB`}
+          </span>
+          {vaultFolderName ? (
             <button
               type="button"
-              className="subtle-btn"
-              onClick={() => mdFileInputRef.current?.click()}
+              className="settings-footer-link"
+              onClick={() => setActiveTab('data')}
             >
-              Import .md
+              Obsidian: {vaultFolderName}
             </button>
-            <button type="button" className="subtle-btn" onClick={onExportFullBackup}>
-              Export backup (.json)
-            </button>
-            <button
-              type="button"
-              className="subtle-btn"
-              onClick={() => jsonFileInputRef.current?.click()}
-            >
-              Import backup (.json)
-            </button>
-            <input
-              ref={mdFileInputRef}
-              type="file"
-              accept=".md,.markdown,.txt,text/markdown,text/plain"
-              className="visually-hidden"
-              onChange={handleMdFileChange}
-            />
-            <input
-              ref={jsonFileInputRef}
-              type="file"
-              accept=".json,application/json"
-              className="visually-hidden"
-              onChange={handleJsonFileChange}
-            />
-          </div>
-          {isFolderSyncSupported() && (
-            <div className="settings-actions-row" style={{ marginTop: 10 }}>
-              <button
-                type="button"
-                className="subtle-btn"
-                disabled={vaultSyncing}
-                onClick={() => {
-                  setVaultSyncing(true);
-                  setImportError(null);
-                  const action = vaultFolderName
-                    ? syncToSavedFolder(allNotes, allContents)
-                    : pickAndExportToFolder(allNotes, allContents);
-                  void action
-                    .then((res) => {
-                      if (!res) return;
-                      setVaultFolderName(res.folderName);
-                      onNotify(`Saved ${res.count} .md sheets to "${res.folderName}"`);
-                    })
-                    .catch((err) => {
-                      const msg = err instanceof Error ? err.message : 'Could not write to folder.';
-                      setImportError(msg);
-                    })
-                    .finally(() => setVaultSyncing(false));
-                }}
-                title="Write one .md file per sheet directly into an Obsidian vault or local folder (never deletes existing files)"
-              >
-                {vaultSyncing
-                  ? 'Saving…'
-                  : vaultFolderName
-                    ? `Save to "${vaultFolderName}"`
-                    : 'Save to Obsidian / folder'}
-              </button>
-              {vaultFolderName && (
-                <>
-                  <button
-                    type="button"
-                    className="subtle-btn"
-                    disabled={vaultSyncing}
-                    onClick={() => {
-                      setVaultSyncing(true);
-                      setImportError(null);
-                      void pickAndExportToFolder(allNotes, allContents)
-                        .then((res) => {
-                          if (!res) return;
-                          setVaultFolderName(res.folderName);
-                          onNotify(`Saved ${res.count} .md sheets to "${res.folderName}"`);
-                        })
-                        .catch((err) => {
-                          const msg =
-                            err instanceof Error ? err.message : 'Could not write to folder.';
-                          setImportError(msg);
-                        })
-                        .finally(() => setVaultSyncing(false));
-                    }}
-                  >
-                    Change folder
-                  </button>
-                  <button
-                    type="button"
-                    className="subtle-btn"
-                    disabled={vaultSyncing}
-                    onClick={() => {
-                      void clearSavedVaultFolder().then(() => {
-                        setVaultFolderName(null);
-                        onNotify('Disconnected local folder');
-                      });
-                    }}
-                  >
-                    Disconnect
-                  </button>
-                </>
-              )}
-            </div>
+          ) : (
+            <span className="settings-footer-muted">100% offline · zero network</span>
           )}
-          {importError && (
-            <div className="settings-feedback is-error" role="alert">
-              {importError}
-            </div>
-          )}
-          {importWarning && (
-            <div className="settings-feedback is-warn" role="status">
-              {importWarning}
-            </div>
-          )}
-        </div>
-
-        <div className="settings-section settings-sync-box">
-          <div className="settings-label">Storage &amp; sync</div>
-          <label className="settings-toggle-row">
-            <span>
-              <strong>Local-only storage</strong>
-              <small>
-                Chrome Sync stores notes in your Google account unless Local-only is enabled
-              </small>
-            </span>
-            <input
-              type="checkbox"
-              checked={localOnly}
-              onChange={(ev) => onToggleLocalOnly(ev.target.checked)}
-            />
-          </label>
-
-          <div className="settings-sync-head">
-            <span>{localOnly ? 'Local storage' : 'Chrome Sync storage'}</span>
-            <span>
-              {isLocalOnlyStatus
-                ? 'Local only'
-                : `${usedKb} / ${quotaKb} KB (${pct}%)`}
-            </span>
-          </div>
-          {!localOnly && (
-            <div className="sync-meter" aria-hidden="true">
-              <div
-                className={`sync-meter-fill${
-                  syncStatus.state === 'quota-warning' || isLocalOnlyStatus ? ' is-warn' : ''
-                }`}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          )}
-          {syncStatus.message && <div className="settings-sync-note">{syncStatus.message}</div>}
         </div>
       </div>
     </div>
