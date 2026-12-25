@@ -126,7 +126,8 @@ export const ZenOverlay: React.FC<ZenOverlayProps> = ({
 
         setPomo(nextState);
         void savePomodoroState(nextState);
-        if (!isExtensionMode && latest.notificationsEnabled) {
+        // The notification id is the same as in background.js, so the two never show up twice
+        if (latest.notificationsEnabled) {
           void firePomodoroNotification(finishedMode, nextMinutes, endTime);
         }
       }

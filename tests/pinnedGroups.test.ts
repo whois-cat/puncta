@@ -16,26 +16,26 @@ function makeSite(id: string, title: string, url: string): BookmarkLink {
 
 describe('pinnedGroups helpers', () => {
   const sites: BookmarkLink[] = [
-    makeSite('1', 'ChatGPT', 'https://chatgpt.com/'),
-    makeSite('2', 'Claude', 'https://claude.ai/'),
+    makeSite('1', 'Example One', 'https://one.example/'),
+    makeSite('2', 'Example Two', 'https://two.example/'),
     makeSite('3', 'Gmail', 'https://mail.google.com/'),
     makeSite('4', 'Amazon', 'https://www.amazon.com/'),
     makeSite('5', 'Custom Blog', 'https://example.org/notes'),
   ];
 
   it('creates, assigns uniquely across groups, renames, reorders, and safely deletes groups', () => {
-    const r1 = createPinnedGroup([], '  AI  ', '1');
-    expect(r1.created?.name).toBe('AI');
+    const r1 = createPinnedGroup([], '  Work  ', '1');
+    expect(r1.created?.name).toBe('Work');
     expect(r1.groups).toHaveLength(1);
 
     const r2 = createPinnedGroup(r1.groups, 'Mail', '3');
     expect(r2.groups).toHaveLength(2);
-    const aiId = r1.created!.id;
+    const workId = r1.created!.id;
     const mailId = r2.created!.id;
 
-    // Moving pin '1' from AI to Mail removes it from AI automatically
+    // Moving pin '1' from Work to Mail removes it from Work automatically
     const moved = assignPinToGroup(r2.groups, '1', mailId);
-    expect(moved.find((g) => g.id === aiId)?.itemIds).toEqual([]);
+    expect(moved.find((g) => g.id === workId)?.itemIds).toEqual([]);
     expect(moved.find((g) => g.id === mailId)?.itemIds).toEqual(['3', '1']);
 
     // Moving pin '1' to null ungroups it
@@ -43,20 +43,20 @@ describe('pinnedGroups helpers', () => {
     expect(ungrouped.find((g) => g.id === mailId)?.itemIds).toEqual(['3']);
 
     // Rename & reorder
-    const renamed = renamePinnedGroup(ungrouped, aiId, 'AI Tools');
-    expect(renamed.find((g) => g.id === aiId)?.name).toBe('AI Tools');
+    const renamed = renamePinnedGroup(ungrouped, workId, 'Work Tools');
+    expect(renamed.find((g) => g.id === workId)?.name).toBe('Work Tools');
 
     const reordered = reorderPinnedGroup(renamed, mailId, -1);
-    expect(reordered.map((g) => g.id)).toEqual([mailId, aiId]);
+    expect(reordered.map((g) => g.id)).toEqual([mailId, workId]);
 
     // Delete leaves remaining groups intact
-    const deleted = deletePinnedGroup(reordered, aiId);
+    const deleted = deletePinnedGroup(reordered, workId);
     expect(deleted.map((g) => g.id)).toEqual([mailId]);
   });
 
   it('partitions pinned sites cleanly without duplicates and keeps ungrouped trailing', () => {
     const groups = [
-      { id: 'g1', name: 'AI', itemIds: ['1', '2', 'stale_id'] },
+      { id: 'g1', name: 'Work', itemIds: ['1', '2', 'stale_id'] },
       { id: 'g2', name: 'Empty', itemIds: [] },
     ];
     const res = partitionPinnedSites(sites, groups, false);
@@ -80,8 +80,7 @@ describe('pinnedGroups helpers', () => {
       makeSite('10', 'YouTube', 'https://www.youtube.com/'),
     ];
     const starter = buildStarterPinnedGroups(extended);
-    expect(starter.map((g) => g.name)).toEqual(['AI', 'Mail', 'Dev', 'Shop', 'Social', 'Media']);
-    expect(starter.find((g) => g.name === 'AI')?.itemIds).toEqual(['1', '2']);
+    expect(starter.map((g) => g.name)).toEqual(['Mail', 'Dev', 'Shop', 'Social', 'Media']);
     expect(starter.find((g) => g.name === 'Mail')?.itemIds).toEqual(['3', '7']);
     expect(starter.find((g) => g.name === 'Dev')?.itemIds).toEqual(['8']);
     expect(starter.find((g) => g.name === 'Shop')?.itemIds).toEqual(['4']);

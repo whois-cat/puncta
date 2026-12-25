@@ -1,5 +1,6 @@
 import type { DeviceStatsBucket, StatsRecord, StatsScale } from '../types';
 import { getLocalDateKey } from '../utils/urlGuard';
+import { estimateItemBytes } from './syncChunker';
 
 export const STATS_STORAGE_KEY = 'stats_v1';
 export const MAX_STATS_RETENTION_DAYS = 400;
@@ -150,7 +151,7 @@ export function createEmptyStats(writerId: string): StatsRecord {
 }
 
 /**
- * Prunes entries older than MAX_STATS_RETENTION_DAYS so stats_v1 stays safely under Chrome's 8 KB key limit.
+ * Prunes entries older than MAX_STATS_RETENTION_DAYS so stats_v1 cannot grow forever.
  */
 export function pruneOldStats(
   byDate: Record<string, number>,
@@ -179,7 +180,7 @@ function pruneDeviceByDate(
 
   const next: Record<string, number> = {};
   for (const [key, val] of Object.entries(byDate)) {
-    if (isValidStatsDateKey(key, now) && key >= cutoffKey && Number.isFinite(val) && val >= 0) {
+    if (isValidStatsDateKey(key, now) && key >= cutoffKey && Number.isFinite(val)) {
       next[key] = Math.floor(val);
     }
   }
@@ -213,6 +214,7 @@ function pruneByDevice(
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
+/** May be negative when two devices unchecked the same task at once; callers clamp the total. */
 function sumDeviceDate(
   byDevice: Record<string, DeviceStatsBucket> | undefined,
   dateKey: string
@@ -223,7 +225,7 @@ function sumDeviceDate(
   for (const bucket of Object.values(byDevice)) {
     if (Object.prototype.hasOwnProperty.call(bucket.byDate, dateKey)) {
       found = true;
-      sum += Math.max(0, Math.floor(bucket.byDate[dateKey]));
+      sum += Math.floor(bucket.byDate[dateKey]);
     }
   }
   return found ? sum : null;
@@ -249,7 +251,7 @@ export function recordTaskCompletionDelta(
 
   // Carry any pre-upgrade total (not yet accounted for in byDevice) into a shared 'legacy' bucket
   // so two devices upgrading on the same day never double-count the old total.
-  const knownSum = sumDeviceDate(existingByDevice, today) ?? 0;
+  const knownSum = Math.max(0, sumDeviceDate(existingByDevice, today) ?? 0);
   const unaccounted = Math.max(0, prevTotal - knownSum);
   if (unaccounted > 0) {
     const prevLegacy = nextByDevice[LEGACY_DEVICE_KEY];
@@ -263,30 +265,18 @@ export function recordTaskCompletionDelta(
     };
   }
 
+  // Each device writes only its own bucket, so unchecking a task that was checked elsewhere makes
+  // this one negative. Aiming at the total also absorbs a sum that had dropped below zero.
   const selfBucket = nextByDevice[deviceId];
-  const curSelf = selfBucket?.byDate[today] ?? 0;
-  let nextSelf = curSelf + delta;
-
-  if (nextSelf < 0) {
-    // User unchecked a task originally counted in the pre-upgrade 'legacy' bucket
-    const overflowNeg = -nextSelf;
-    nextSelf = 0;
-    const curLegacy = nextByDevice[LEGACY_DEVICE_KEY];
-    if (curLegacy && Object.prototype.hasOwnProperty.call(curLegacy.byDate, today)) {
-      const nextLegacyVal = Math.max(0, curLegacy.byDate[today] - overflowNeg);
-      nextByDevice[LEGACY_DEVICE_KEY] = {
-        updatedAt: Math.max(ts, curLegacy.updatedAt + 1),
-        byDate: pruneDeviceByDate({ ...curLegacy.byDate, [today]: nextLegacyVal }, now),
-      };
-    }
-  }
+  const sum = sumDeviceDate(nextByDevice, today) ?? 0;
+  const nextTotal = Math.max(0, Math.max(0, sum) + delta);
+  const nextSelf = (selfBucket?.byDate[today] ?? 0) + nextTotal - sum;
 
   nextByDevice[deviceId] = {
     updatedAt: Math.max(ts, (selfBucket?.updatedAt ?? 0) + 1),
     byDate: pruneDeviceByDate({ ...(selfBucket?.byDate ?? {}), [today]: nextSelf }, now),
   };
 
-  const nextTotal = sumDeviceDate(nextByDevice, today) ?? Math.max(0, prevTotal + delta);
   const nextByDate = pruneOldStats({ ...stats.byDate, [today]: nextTotal }, now);
 
   return {
@@ -296,6 +286,50 @@ export function recordTaskCompletionDelta(
     updatedAt: Math.max(ts, stats.updatedAt + 1),
     writerId,
   };
+}
+
+/**
+ * Shrinks stats to one Chrome Sync item. Per-device details of the oldest days go first: their
+ * totals stay in byDate. Whole days go only if that is not enough. Local stats keep everything.
+ */
+export function fitStatsForSync(stats: StatsRecord, maxBytes: number): StatsRecord {
+  const fits = (record: StatsRecord) => estimateItemBytes(STATS_STORAGE_KEY, record) <= maxBytes;
+  if (fits(stats)) return stats;
+
+  const { byDevice = {}, ...rest } = stats;
+  const deviceDays = Array.from(
+    new Set(Object.values(byDevice).flatMap((bucket) => Object.keys(bucket.byDate)))
+  ).sort();
+  let fitted = stats;
+  for (let i = 1; i < deviceDays.length && !fits(fitted); i += 1) {
+    const buckets = Object.entries(byDevice)
+      .map(([id, bucket]): [string, DeviceStatsBucket] => [
+        id,
+        {
+          ...bucket,
+          byDate: Object.fromEntries(
+            Object.entries(bucket.byDate).filter(([day]) => day >= deviceDays[i])
+          ),
+        },
+      ])
+      .filter(([, bucket]) => Object.keys(bucket.byDate).length > 0);
+    fitted = { ...rest, byDevice: Object.fromEntries(buckets) };
+  }
+
+  const days = Object.entries(fitted.byDate).sort(([a], [b]) => a.localeCompare(b));
+  while (days.length > 1 && !fits(fitted)) {
+    days.shift();
+    fitted = { ...fitted, byDate: Object.fromEntries(days) };
+  }
+  return fitted;
+}
+
+/** The total of a day whose per-device details were trimmed: older than every day it details. */
+function trimmedTotal(stats: StatsRecord, dateKey: string): number {
+  const detailed = Object.values(stats.byDevice ?? {}).flatMap((b) => Object.keys(b.byDate));
+  return detailed.length > 0 && detailed.every((day) => day > dateKey)
+    ? (stats.byDate[dateKey] ?? 0)
+    : 0;
 }
 
 /**
@@ -324,7 +358,12 @@ export function mergeStatsRecords(a: StatsRecord, b: StatsRecord): StatsRecord {
         }
         mergedByDevice[devId] = { updatedAt: ba.updatedAt, byDate: legacyDates };
       } else {
-        mergedByDevice[devId] = bb.updatedAt > ba.updatedAt ? bb : ba;
+        // A day missing from the newer copy was trimmed to fit Chrome Sync, not cleared
+        const [older, newer] = bb.updatedAt > ba.updatedAt ? [ba, bb] : [bb, ba];
+        mergedByDevice[devId] = {
+          updatedAt: newer.updatedAt,
+          byDate: { ...older.byDate, ...newer.byDate },
+        };
       }
     } else if (ba) {
       mergedByDevice[devId] = ba;
@@ -355,7 +394,11 @@ export function mergeStatsRecords(a: StatsRecord, b: StatsRecord): StatsRecord {
     }
   }
   for (const dateKey of deviceCoveredDates) {
-    const summed = sumDeviceDate(cleanByDevice, dateKey) ?? 0;
+    const summed = Math.max(
+      sumDeviceDate(cleanByDevice, dateKey) ?? 0,
+      trimmedTotal(a, dateKey),
+      trimmedTotal(b, dateKey)
+    );
     if (summed > 0) {
       merged[dateKey] = summed;
     }
