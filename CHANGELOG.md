@@ -7,6 +7,7 @@
 - Two devices, or two tabs, saving different sheets at the same moment keep both edits.
 - An older copy of a sheet never replaces a newer one that is still arriving from Chrome Sync, no matter how long it takes.
 - Turning on Local-only mode also cancels a retry after a failed sync.
+- Unchecking a task takes its dot back even if it was checked on another device.
 - The timer alert shows up even when Chrome's own alarm is late, for example after sleep.
 
 ### Changed

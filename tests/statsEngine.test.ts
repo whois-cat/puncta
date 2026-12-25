@@ -7,6 +7,7 @@ import {
   pruneOldStats,
   recordTaskCompletionDelta,
 } from '../src/storage/statsEngine';
+import { getLocalDateKey } from '../src/utils/urlGuard';
 
 describe('statsEngine', () => {
   it('records checkbox completion deltas and clamps at zero', () => {
@@ -123,6 +124,40 @@ describe('statsEngine', () => {
     const uncheckedLegacy = recordTaskCompletionDelta(preUpgrade, -1, 'dev-a', today);
     expect(uncheckedLegacy.byDate[todayKey]).toBe(4);
     expect(mergeStatsRecords(uncheckedLegacy, preUpgrade).byDate[todayKey]).toBe(4);
+  });
+
+  describe('unchecking on a different device', () => {
+    const now = new Date();
+    const day = getLocalDateKey(now);
+    const empty = { version: 1 as const, byDate: {}, updatedAt: 1, writerId: 'a' };
+    const total = (stats: { byDate: Record<string, number> }) => stats.byDate[day] ?? 0;
+
+    it('takes the dot back everywhere, and survives storage', () => {
+      const onA = recordTaskCompletionDelta(empty, 1, 'dev-a', now);
+      const onB = recordTaskCompletionDelta(mergeStatsRecords(empty, onA), -1, 'dev-b', now);
+      expect(total(onB)).toBe(0);
+      expect(total(mergeStatsRecords(onA, onB))).toBe(0);
+      expect(total(mergeStatsRecords(onB, onA))).toBe(0);
+
+      const again = recordTaskCompletionDelta(mergeStatsRecords(onA, onB), 1, 'dev-a', now);
+      expect(total(again)).toBe(1);
+    });
+
+    it('does not owe dots after both devices uncheck the same task at once', () => {
+      const checked = recordTaskCompletionDelta(empty, 1, 'dev-a', now);
+      const merged = mergeStatsRecords(
+        recordTaskCompletionDelta(checked, -1, 'dev-a', now),
+        recordTaskCompletionDelta(checked, -1, 'dev-b', now)
+      );
+      expect(total(merged)).toBe(0);
+      expect(total(recordTaskCompletionDelta(merged, 1, 'dev-a', now))).toBe(1);
+    });
+
+    it('ignores unchecking a task finished on an earlier day', () => {
+      const unchecked = recordTaskCompletionDelta(empty, -1, 'dev-b', now);
+      expect(total(unchecked)).toBe(0);
+      expect(total(recordTaskCompletionDelta(unchecked, 1, 'dev-b', now))).toBe(1);
+    });
   });
 
   it('builds Day, Week, Month, and 52-week Year progress models', () => {

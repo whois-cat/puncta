@@ -179,7 +179,7 @@ function pruneDeviceByDate(
 
   const next: Record<string, number> = {};
   for (const [key, val] of Object.entries(byDate)) {
-    if (isValidStatsDateKey(key, now) && key >= cutoffKey && Number.isFinite(val) && val >= 0) {
+    if (isValidStatsDateKey(key, now) && key >= cutoffKey && Number.isFinite(val)) {
       next[key] = Math.floor(val);
     }
   }
@@ -213,6 +213,7 @@ function pruneByDevice(
   return Object.keys(next).length > 0 ? next : undefined;
 }
 
+/** May be negative when two devices unchecked the same task at once; callers clamp the total. */
 function sumDeviceDate(
   byDevice: Record<string, DeviceStatsBucket> | undefined,
   dateKey: string
@@ -223,7 +224,7 @@ function sumDeviceDate(
   for (const bucket of Object.values(byDevice)) {
     if (Object.prototype.hasOwnProperty.call(bucket.byDate, dateKey)) {
       found = true;
-      sum += Math.max(0, Math.floor(bucket.byDate[dateKey]));
+      sum += Math.floor(bucket.byDate[dateKey]);
     }
   }
   return found ? sum : null;
@@ -249,7 +250,7 @@ export function recordTaskCompletionDelta(
 
   // Carry any pre-upgrade total (not yet accounted for in byDevice) into a shared 'legacy' bucket
   // so two devices upgrading on the same day never double-count the old total.
-  const knownSum = sumDeviceDate(existingByDevice, today) ?? 0;
+  const knownSum = Math.max(0, sumDeviceDate(existingByDevice, today) ?? 0);
   const unaccounted = Math.max(0, prevTotal - knownSum);
   if (unaccounted > 0) {
     const prevLegacy = nextByDevice[LEGACY_DEVICE_KEY];
@@ -263,30 +264,18 @@ export function recordTaskCompletionDelta(
     };
   }
 
+  // Each device writes only its own bucket, so unchecking a task that was checked elsewhere makes
+  // this one negative. Aiming at the total also absorbs a sum that had dropped below zero.
   const selfBucket = nextByDevice[deviceId];
-  const curSelf = selfBucket?.byDate[today] ?? 0;
-  let nextSelf = curSelf + delta;
-
-  if (nextSelf < 0) {
-    // User unchecked a task originally counted in the pre-upgrade 'legacy' bucket
-    const overflowNeg = -nextSelf;
-    nextSelf = 0;
-    const curLegacy = nextByDevice[LEGACY_DEVICE_KEY];
-    if (curLegacy && Object.prototype.hasOwnProperty.call(curLegacy.byDate, today)) {
-      const nextLegacyVal = Math.max(0, curLegacy.byDate[today] - overflowNeg);
-      nextByDevice[LEGACY_DEVICE_KEY] = {
-        updatedAt: Math.max(ts, curLegacy.updatedAt + 1),
-        byDate: pruneDeviceByDate({ ...curLegacy.byDate, [today]: nextLegacyVal }, now),
-      };
-    }
-  }
+  const sum = sumDeviceDate(nextByDevice, today) ?? 0;
+  const nextTotal = Math.max(0, Math.max(0, sum) + delta);
+  const nextSelf = (selfBucket?.byDate[today] ?? 0) + nextTotal - sum;
 
   nextByDevice[deviceId] = {
     updatedAt: Math.max(ts, (selfBucket?.updatedAt ?? 0) + 1),
     byDate: pruneDeviceByDate({ ...(selfBucket?.byDate ?? {}), [today]: nextSelf }, now),
   };
 
-  const nextTotal = sumDeviceDate(nextByDevice, today) ?? Math.max(0, prevTotal + delta);
   const nextByDate = pruneOldStats({ ...stats.byDate, [today]: nextTotal }, now);
 
   return {

@@ -9,6 +9,8 @@ import {
   restoreBackup,
 } from '../src/storage/hybridStorage';
 import { buildNoteChunkRecords } from '../src/storage/syncChunker';
+import { recordTaskCompletionDelta } from '../src/storage/statsEngine';
+import { getLocalDateKey } from '../src/utils/urlGuard';
 import type { NoteMeta, PunctaState } from '../src/types';
 
 type Store = Record<string, unknown>;
@@ -783,6 +785,27 @@ describe('writers that have not seen each other yet', () => {
     sync.set.mockClear();
     await vi.advanceTimersByTimeAsync(HOUR);
     expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('a task checked on one device and unchecked on another leaves no dot after reopening', async () => {
+    const day = getLocalDateKey();
+    const cloud = userState('n', Date.now() - HOUR);
+    cloud.stats = recordTaskCompletionDelta(cloud.stats, 1, 'dev-a');
+    local.replace(flat(cloud));
+    sync.replace(flat(cloud));
+    const tab = await openTab();
+    expect(tab.state.stats.byDate[day]).toBe(1);
+
+    tab.manager.scheduleSave({
+      ...tab.state,
+      stats: recordTaskCompletionDelta(tab.state.stats, -1, 'dev-b'),
+    });
+    await settle();
+    expect((await openTab()).state.stats.byDate[day] ?? 0).toBe(0);
+
+    local = fakeArea('local');
+    (chrome.storage as unknown as { local: unknown }).local = local;
+    expect((await openTab()).state.stats.byDate[day] ?? 0).toBe(0);
   });
 
   it('does not retry a failed write once Local-only is on', async () => {

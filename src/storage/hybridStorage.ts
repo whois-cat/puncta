@@ -310,7 +310,7 @@ function sanitizeStatsRecord(raw: unknown, pruneByClock: boolean): StatsRecord |
       if (!isPlainObject(rawBucket.byDate) || hasForbiddenOwnKey(rawBucket.byDate)) continue;
       const devDates: Record<string, number> = {};
       for (const [dateKey, val] of Object.entries(rawBucket.byDate)) {
-        if (isValidStatsDateKey(dateKey) && typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+        if (isValidStatsDateKey(dateKey) && typeof val === 'number' && Number.isFinite(val)) {
           devDates[dateKey] = Math.floor(val);
         }
       }
