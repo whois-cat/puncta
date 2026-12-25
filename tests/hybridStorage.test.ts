@@ -7,6 +7,7 @@ import {
   mergeStatesPerNote,
   recordDeletedNotes,
 } from '../src/storage/hybridStorage';
+import { buildNoteChunkRecords } from '../src/storage/syncChunker';
 import type { NoteMeta, PunctaState } from '../src/types';
 
 type Store = Record<string, unknown>;
@@ -336,40 +337,101 @@ describe('daily reset', () => {
 });
 
 describe('sync integrity regressions', () => {
-  it('merges a sheet rename and a concurrent content edit without losing text', () => {
+  it('merges a sheet rename and a concurrent content edit without losing either title or text', () => {
     const base = userState('original text', 1000);
     const edited = structuredClone(base);
-    edited.meta.notes[0].updatedAt = 2000;
+    edited.meta.notes[0].updatedAt = 3000;
     edited.contents.today = 'new important text';
 
     const renamed = structuredClone(base);
     renamed.meta.notes[0].title = 'Focus';
-    renamed.meta.notes[0].titleUpdatedAt = 3000;
+    renamed.meta.notes[0].titleUpdatedAt = 2000;
 
+    // Even when content edit (3000) is later than rename (2000), rename is preserved
     const merged = mergeStatesPerNote(edited, renamed, false);
     expect(merged.meta.notes[0].title).toBe('Focus');
     expect(merged.contents.today).toBe('new important text');
   });
 
-  it('ignores stale chunks when meta_v1 has a newer revision and defers overwriting cloud', async () => {
-    const localInit = userState('local v2', 2000);
+  it('does not wipe today Daily checkboxes on a second device whose titleUpdatedAt is from yesterday', () => {
+    const todayKey = '2026-12-25';
+    const yesterdayKey = '2026-12-24';
+
+    // Device A reset today and checked tasks today
+    const devA = userState('n', Date.now());
+    devA.meta.notes[1].dailyReset = true;
+    devA.meta.notes[1].lastResetDate = todayKey;
+    devA.meta.notes[1].updatedAt = Date.now();
+    devA.contents.routine = '- [x] done today';
+
+    // Device B toggled Daily yesterday (has titleUpdatedAt from yesterday and yesterday lastResetDate)
+    const devB = userState('n', Date.now() - 24 * HOUR);
+    devB.meta.notes[1].dailyReset = true;
+    devB.meta.notes[1].lastResetDate = yesterdayKey;
+    devB.meta.notes[1].titleUpdatedAt = Date.now() - 24 * HOUR;
+    devB.contents.routine = '- [x] old';
+
+    const merged = mergeRemoteState(devB, devA, false);
+    expect(merged.meta.notes[1].lastResetDate).toBe(todayKey);
+    expect(merged.contents.routine).toBe('- [x] done today');
+  });
+
+  it('protects freshly arriving chunks without blocking other healthy sheets, and heals stale corrupt notes', async () => {
+    const now = Date.now();
+    const localInit = userState('local v2', now - 2000);
     local.replace(flat(localInit));
 
-    // Cloud has meta_v1 at t=3000 for "today", but chunks are still from t=1000
-    const staleCloud = flat(userState('old v1', 1000));
+    // Cloud has fresh incomplete "today" (meta at now - 500ms, chunks still at now - 10s),
+    // while other sheets are older (now - 10s)
+    const staleCloud = flat(userState('old v1', now - 10_000));
     const meta = structuredClone(staleCloud.meta_v1 as PunctaState['meta']);
-    meta.updatedAt = 3000;
-    meta.notes[0].updatedAt = 3000;
+    meta.updatedAt = now - 500;
+    meta.notes[0].updatedAt = now - 500;
     staleCloud.meta_v1 = meta;
     sync.replace(staleCloud);
 
     const tab = await openTab();
     await settle();
 
-    // Local content must NOT be overwritten by stale cloud text
+    // Local "today" must NOT be overwritten by stale cloud text, AND cloud "today" chunk must stay protected
     expect(tab.state.contents.today).toBe('local v2 today');
-    // And cloud must NOT be overwritten while remote chunks are incomplete
-    expect(sync.set).not.toHaveBeenCalled();
+    expect(sync.note('today')).toBe('old v1 today');
+    // Meanwhile healthy sheet "ideas" WAS synced immediately without being blocked by "today"
+    expect(sync.note('ideas')).toBe('local v2 ideas');
+
+    // After the 60s grace window passes without missing chunks arriving, next edit heals cloud "today"
+    await vi.advanceTimersByTimeAsync(65_000);
+    tab.manager.scheduleSave(edit(tab.state, 'ideas', 'second edit'));
+    await settle();
+    expect(sync.note('today')).toBe('local v2 today');
+  });
+
+  it('protects a single arriving sheet even when zero cloud sheets are complete', async () => {
+    const now = Date.now();
+    const singleLocal = userState('local', now - 5000);
+    singleLocal.meta.notes = [singleLocal.meta.notes[0]];
+    singleLocal.contents = { today: 'local old text' };
+    local.replace(flat(singleLocal));
+
+    // Single sheet in cloud whose meta_v1 arrived freshly (now - 500ms) before its new chunks
+    const singleCloud = flat(singleLocal);
+    const meta = structuredClone(singleCloud.meta_v1 as PunctaState['meta']);
+    meta.updatedAt = now - 500;
+    meta.notes[0].updatedAt = now - 500;
+    singleCloud.meta_v1 = meta;
+    sync.replace(singleCloud);
+
+    const tab = await openTab();
+    await settle();
+
+    // Changing theme must NOT overwrite cloud's arriving "today" chunk or downgrade its meta updatedAt
+    tab.manager.scheduleSave({
+      ...tab.state,
+      meta: { ...tab.state.meta, settings: { ...tab.state.meta.settings, theme: 'dark' } },
+    });
+    await settle();
+    expect(sync.meta().settings.theme).toBe('dark');
+    expect(sync.meta().notes[0].updatedAt).toBe(now - 500);
   });
 
   it('aborts an in-flight sync write if Local-only is toggled while reading cloud', async () => {
@@ -396,18 +458,52 @@ describe('sync integrity regressions', () => {
     expect(sync.set).not.toHaveBeenCalled();
   });
 
-  it('does not delete existing cloud chunks when sync.set fails with a quota error', async () => {
-    const initial = userState('A'.repeat(12_000), Date.now() - HOUR);
-    local.replace(flat(initial));
-    sync.replace(flat(initial));
+  it('does not delete existing cloud chunks when sync.set and its null-shrink retry both fail', async () => {
+    const ts = Date.now() - HOUR;
+    const initial = userState('short', ts);
+    initial.contents.today = 'A'.repeat(12_000);
+    const seeded: Store = {
+      ...flat(initial),
+      ...buildNoteChunkRecords('today', initial.contents.today, ts, 'other-device'),
+    };
+    local.replace(seeded);
+    sync.replace(seeded);
     const tab = await openTab();
     await settle();
-    sync.remove.mockClear();
 
-    sync.set.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
+    sync.remove.mockClear();
+    sync.set.mockRejectedValue(new Error('QUOTA_BYTES quota exceeded'));
     tab.manager.scheduleSave(edit(tab.state, 'today', 'short'));
     await settle();
 
     expect(sync.remove).not.toHaveBeenCalled();
+    expect(sync.keys()).toContain('note_today_1');
+  });
+
+  it('retries byte-quota error once atomically with null stale keys and cleans up after success', async () => {
+    const ts = Date.now() - HOUR;
+    const initial = userState('short', ts);
+    initial.contents.today = 'A'.repeat(12_000);
+    const seeded: Store = {
+      ...flat(initial),
+      ...buildNoteChunkRecords('today', initial.contents.today, ts, 'other-device'),
+    };
+    local.replace(seeded);
+    sync.replace(seeded);
+    const tab = await openTab();
+    await settle();
+
+    sync.set.mockClear();
+    sync.remove.mockClear();
+    sync.set.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
+
+    tab.manager.scheduleSave(edit(tab.state, 'today', 'shorter'));
+    await settle();
+
+    expect(sync.set).toHaveBeenCalledTimes(2);
+    const retryArg = sync.set.mock.calls[1][0] as Record<string, unknown>;
+    expect(retryArg.note_today_1).toBeNull();
+    expect(sync.remove).toHaveBeenCalledWith(expect.arrayContaining(['note_today_1']));
+    expect(sync.keys()).not.toContain('note_today_1');
   });
 });
