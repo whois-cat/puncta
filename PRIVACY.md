@@ -1,38 +1,53 @@
-# Privacy Policy — Puncta
+# Privacy Policy
 
-**Last updated:** December 23, 2026
+**Last updated:** December 24, 2026
 
-Puncta is built to be **100% local-first, private, and offline-capable**.
+The short version: Puncta has no server. We don't receive your data, so we can't read, sell or share it.
 
-## What Data Puncta Collects
+## What Puncta stores
 
-**None.** Puncta does not collect, transmit, sell, or share any personal data, notes, bookmarks, browsing history, usage telemetry, or analytics. Puncta operates with **zero external servers** and zero third-party SDKs.
+| Data | Where |
+| --- | --- |
+| Notes, settings, daily counts of finished tasks | `chrome.storage.local` on your device, plus Chrome Sync unless you turn it off |
+| Pinned bookmarks and their groups, Local-only mode | `chrome.storage.local` on your device |
+| Focus timer | `chrome.storage.local` on your device |
+| Theme, accent, font size, last open view and sheet | `localStorage` on your device, so a new tab opens without a flash |
+| Export folder and the text last exported there | IndexedDB on your device, only if you use folder export |
 
-## Local Chrome API Access vs. External Servers
+Puncta has no analytics, ads or third-party trackers.
 
-Puncta interacts strictly with built-in Google Chrome extension APIs inside your browser:
+## Chrome Sync
 
-- **`storage` (required):** Stores your Markdown notes, preferences, daily task dot counts, and Pomodoro timer state locally in `chrome.storage.local`, and optionally mirrors notes, settings, and task stats across your own signed-in Chrome profiles via `chrome.storage.sync`. Small display preferences (theme, canvas tone, font size, accent color, and last active view) are also cached locally in `localStorage` to prevent a flash of unstyled content on New Tab open — strictly inside your browser with zero network activity.
-- **`alarms` (required):** Schedules a purely local browser alarm for the built-in Pomodoro focus/break timer so an active session can complete even when the New Tab page is closed, and reconciles running timers on browser startup. It triggers zero network activity and carries no install warning.
-- **`bookmarks` (optional, opt-in):** Requested only if you explicitly enable the Bookmarks view. Used exclusively to read, display, search, and organize your Chrome bookmarks locally inside the extension. Bookmark data never leaves your browser.
-- **`favicon` (optional, opt-in):** Requested alongside `bookmarks` to read Chrome's local built-in favicon cache (`/_favicon/`). Site icons are loaded locally from Chrome without making any external network requests.
-- **`notifications` (optional, opt-in):** Requested only when you explicitly enable Pomodoro system alerts in Settings. Displays a local OS notification when a focus or break phase finishes. Notifications are generated on your device from local timer state; no external servers are involved and no data is sent anywhere.
+Chrome Sync is **on by default**. If you're signed in to Chrome with sync enabled, Google copies your notes, settings and task counts between your own devices through your Google account. [Google's Privacy Policy](https://policies.google.com/privacy) covers that copy. We have no access to it.
 
-## Chrome Sync vs. Local-Only Mode
+To keep everything on one device, turn on **Local-only mode** in Settings → Data. From then on Puncta neither reads nor writes Chrome Sync. Data synced earlier stays in your Google account until you delete it in your [Chrome Sync settings](https://chrome.google.com/sync).
 
-- **Chrome Sync (default):** Your notes, settings, and completion stats are stored locally in `chrome.storage.local` and mirrored to `chrome.storage.sync`, which is managed directly by your Google Chrome account (subject to Chrome's 100 KB total sync quota, 8 KB per-item limit, and 512-item cap; if any limit is reached, your data remains safely stored in `chrome.storage.local` without overwriting local edits). Pomodoro timer state always stays strictly local in `chrome.storage.local`.
-- **Local-only mode (optional):** You can enable **Local-only mode** at any time in Puncta Settings. When enabled, Puncta stores all data exclusively in `chrome.storage.local` on your device and stops reading from or writing to `chrome.storage.sync`. Please note that switching to Local-only mode does not automatically erase data that was previously synced to your Google Chrome account; if you want to remove prior synced data, clear extension sync data in your Chrome settings or uninstall/reinstall the extension.
+Chrome Sync holds up to 100 KB. If your notes outgrow it, Puncta keeps saving on your device and pauses syncing.
 
-## Network Isolation & Backups
+## Permissions
 
-- Puncta enforces a strict Manifest V3 Content Security Policy (`default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; img-src 'self'; style-src 'self' 'unsafe-inline'; frame-src 'none'; base-uri 'none'; form-action 'none'`). The extension cannot make outbound network requests.
-- Exporting notes (`.md`) or full backups (`.json`) generates files locally in your browser with no server involvement.
+- **`storage`** saves the data listed above.
+- **`alarms`** ends the focus timer on time, even when the tab is closed.
+- **`bookmarks`** (optional) lets you view, search, open, add, edit, move and delete your Chrome bookmarks inside Puncta. We ask only when you open that view. Puncta doesn't send them anywhere. If you turn a bookmark into a task, it becomes part of your notes.
+- **`favicon`** (optional) shows site icons from Chrome's local cache. We ask for it together with `bookmarks`.
+- **`notifications`** (optional) tells you when a timer ends. We ask only when you turn alerts on.
 
-## Data Retention & Deletion
+## Network
 
-Because Puncta does not operate any servers, all data resides solely in your browser. You can delete all Puncta data at any time by clearing the extension's storage or uninstalling Puncta from Chrome.
+Puncta's pages run under a Content Security Policy with `connect-src 'none'`, which blocks network requests from its code. Links you click open like any other link.
 
-## Open Source & Developer Contact
+## Exports
 
-- **Source code:** [https://github.com/whois-cat/puncta](https://github.com/whois-cat/puncta)
-- **Privacy questions & support:** Please open an issue at [https://github.com/whois-cat/puncta/issues](https://github.com/whois-cat/puncta/issues) or use the developer contact information listed on the Puncta Chrome Web Store page.
+Exports and backups happen only when you click the button. The files go where you choose, and from there they're yours.
+
+## Deleting your data
+
+Removing Puncta from Chrome deletes what it stored on that device. Exported files stay where you saved them. For the synced copy, see Chrome Sync above.
+
+## Limited use
+
+Puncta uses your data only for the features described here. Its use of information complies with the [Chrome Web Store User Data Policy](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq/), including the Limited Use requirements.
+
+## Questions
+
+Open an [issue](https://github.com/whois-cat/puncta/issues) or use the contact on the Chrome Web Store page. The [source code](https://github.com/whois-cat/puncta) is public, so you can check all of this yourself.
