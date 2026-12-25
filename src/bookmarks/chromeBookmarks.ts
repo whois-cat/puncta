@@ -25,6 +25,8 @@ export interface BookmarkBoardFolder {
   title: string;
   sourceLabel: string;
   onBookmarksBar: boolean;
+  /** Chrome 134+: true = Account synced bookmarks, false = local device bookmarks */
+  syncing?: boolean;
   links: BookmarkLink[];
   subfolders: BookmarkSubfolder[];
   hiddenLinkCount?: number;
@@ -38,6 +40,7 @@ export interface BookmarkWorkspace {
 }
 
 export interface DeletedBookmarkSnapshot {
+  oldId: string;
   parentId: string;
   index: number;
   title: string;
@@ -240,12 +243,19 @@ export function extractBookmarkWorkspace(
         }
       } else {
         const sub = collectSubfolder(child, isBar);
+        const syncing =
+          typeof child.syncing === 'boolean'
+            ? child.syncing
+            : typeof topFolder.syncing === 'boolean'
+              ? topFolder.syncing
+              : undefined;
         folders.push({
           id: sub.id,
           parentId: topFolder.id,
           title: sub.title,
           sourceLabel,
           onBookmarksBar: isBar,
+          ...(typeof syncing === 'boolean' ? { syncing } : {}),
           links: sub.links,
           subfolders: sub.subfolders,
           hiddenLinkCount: sub.hiddenLinkCount,
@@ -756,6 +766,7 @@ export async function updateBookmarkNode(
 
 export async function removeBookmarkLink(link: BookmarkLink): Promise<DeletedBookmarkSnapshot> {
   const snapshot: DeletedBookmarkSnapshot = {
+    oldId: link.id,
     parentId: link.parentId,
     index: link.index,
     title: link.title,
@@ -777,15 +788,16 @@ export async function removeBookmarkLink(link: BookmarkLink): Promise<DeletedBoo
   return snapshot;
 }
 
-export async function restoreBookmarkLink(snapshot: DeletedBookmarkSnapshot): Promise<void> {
-  if (!isSafeUrl(snapshot.url)) return;
+export async function restoreBookmarkLink(snapshot: DeletedBookmarkSnapshot): Promise<string | null> {
+  if (!isSafeUrl(snapshot.url)) return null;
 
   if (!isExtensionEnvironment()) {
     const ws = loadPreviewWorkspace();
+    const newId = `demo_${Date.now()}`;
     if (snapshot.parentId === ws.bookmarksBarId || snapshot.parentId === ws.otherBookmarksId) {
       const insertAt = Math.max(0, Math.min(snapshot.index, ws.quickSites.length));
       ws.quickSites.splice(insertAt, 0, {
-        id: `demo_${Date.now()}`,
+        id: newId,
         parentId: snapshot.parentId,
         index: insertAt,
         title: snapshot.title,
@@ -793,13 +805,13 @@ export async function restoreBookmarkLink(snapshot: DeletedBookmarkSnapshot): Pr
         onBookmarksBar: snapshot.parentId === ws.bookmarksBarId,
       });
       savePreviewWorkspace(ws);
-      return;
+      return newId;
     }
     for (const folder of ws.folders) {
       if (folder.id === snapshot.parentId) {
         const insertAt = Math.max(0, Math.min(snapshot.index, folder.links.length));
         folder.links.splice(insertAt, 0, {
-          id: `demo_${Date.now()}`,
+          id: newId,
           parentId: snapshot.parentId,
           index: insertAt,
           title: snapshot.title,
@@ -807,13 +819,13 @@ export async function restoreBookmarkLink(snapshot: DeletedBookmarkSnapshot): Pr
           onBookmarksBar: folder.onBookmarksBar,
         });
         savePreviewWorkspace(ws);
-        return;
+        return newId;
       }
       const nestedTarget = findSubfolderById(folder.subfolders, snapshot.parentId);
       if (nestedTarget) {
         const insertAt = Math.max(0, Math.min(snapshot.index, nestedTarget.links.length));
         nestedTarget.links.splice(insertAt, 0, {
-          id: `demo_${Date.now()}`,
+          id: newId,
           parentId: snapshot.parentId,
           index: insertAt,
           title: snapshot.title,
@@ -821,26 +833,28 @@ export async function restoreBookmarkLink(snapshot: DeletedBookmarkSnapshot): Pr
           onBookmarksBar: folder.onBookmarksBar,
         });
         savePreviewWorkspace(ws);
-        return;
+        return newId;
       }
     }
-    return;
+    return null;
   }
 
   try {
-    await chrome.bookmarks.create({
+    const created = await chrome.bookmarks.create({
       parentId: snapshot.parentId,
       index: snapshot.index,
       title: snapshot.title,
       url: snapshot.url,
     });
+    return created?.id ?? null;
   } catch {
     // Fallback omitting index if index is now out of range
-    await chrome.bookmarks.create({
+    const created = await chrome.bookmarks.create({
       parentId: snapshot.parentId,
       title: snapshot.title,
       url: snapshot.url,
     });
+    return created?.id ?? null;
   }
 }
 

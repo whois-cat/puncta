@@ -66,11 +66,22 @@ export function isAccentPreset(value: string): value is AccentPreset {
 }
 
 /**
- * Returns local calendar date key in YYYY-MM-DD (never UTC) for Daily Reset checks.
+ * Returns local logical date key in YYYY-MM-DD (never UTC).
+ * When dayStartHour > 0 (e.g. 4 for 04:00 AM), hours before dayStartHour belong to the previous day
+ * so night owls don't lose Daily tasks or dots at midnight.
  */
-export function getLocalDateKey(date: Date = new Date()): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
+export function getLocalDateKey(date: Date = new Date(), dayStartHour: number = 0): string {
+  const effective =
+    dayStartHour > 0
+      ? new Date(
+          date.getFullYear(),
+          date.getMonth(),
+          date.getDate(),
+          date.getHours() - dayStartHour
+        )
+      : date;
+  const year = effective.getFullYear();
+  const month = String(effective.getMonth() + 1).padStart(2, '0');
+  const day = String(effective.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
 }

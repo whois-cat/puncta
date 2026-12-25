@@ -2,6 +2,7 @@ import {
   type AppSettings,
   type BookmarkGroup,
   type CanvasTone,
+  type DayStartHour,
   type DefaultViewMode,
   type EditorFontSize,
   type MetaRecord,
@@ -179,6 +180,11 @@ function sanitizeSettings(raw: unknown): AppSettings {
       ? obj.defaultView
       : 'notes';
 
+  const dayStartHour: DayStartHour =
+    obj.dayStartHour === 0 || obj.dayStartHour === 3 || obj.dayStartHour === 4 || obj.dayStartHour === 5
+      ? obj.dayStartHour
+      : 4;
+
   const zenScale: StatsScale =
     typeof obj.zenScale === 'string' && VALID_STATS_SCALES.has(obj.zenScale as StatsScale)
       ? (obj.zenScale as StatsScale)
@@ -190,6 +196,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
     fontSize,
     accent,
     defaultView,
+    dayStartHour,
     hoverSwitchTabs: Boolean(obj.hoverSwitchTabs),
     zenScale,
     zenAnchor: typeof obj.zenAnchor === 'string' ? obj.zenAnchor.slice(0, MAX_ZEN_ANCHOR_LENGTH) : '',
@@ -230,6 +237,10 @@ function sanitizeNoteMeta(raw: unknown, fallbackOrder: number): NoteMeta | null 
       : getLocalDateKey();
   const updatedAt =
     typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
+  const titleUpdatedAt =
+    typeof raw.titleUpdatedAt === 'number' && Number.isFinite(raw.titleUpdatedAt)
+      ? raw.titleUpdatedAt
+      : undefined;
 
   return {
     id: raw.id,
@@ -238,6 +249,7 @@ function sanitizeNoteMeta(raw: unknown, fallbackOrder: number): NoteMeta | null 
     dailyReset,
     lastResetDate,
     updatedAt,
+    ...(titleUpdatedAt !== undefined ? { titleUpdatedAt } : {}),
   };
 }
 
@@ -256,6 +268,28 @@ function sanitizeStatsRecord(raw: unknown, pruneByClock: boolean): StatsRecord |
     }
   }
 
+  let cleanByDevice: StatsRecord['byDevice'];
+  if (isPlainObject(raw.byDevice) && !hasForbiddenOwnKey(raw.byDevice)) {
+    const devMap: NonNullable<StatsRecord['byDevice']> = {};
+    for (const [devId, rawBucket] of Object.entries(raw.byDevice)) {
+      if (!isSafeRecordKey(devId) || devId.length > 64 || !isPlainObject(rawBucket)) continue;
+      if (typeof rawBucket.updatedAt !== 'number' || !Number.isFinite(rawBucket.updatedAt)) continue;
+      if (!isPlainObject(rawBucket.byDate) || hasForbiddenOwnKey(rawBucket.byDate)) continue;
+      const devDates: Record<string, number> = {};
+      for (const [dateKey, val] of Object.entries(rawBucket.byDate)) {
+        if (isValidStatsDateKey(dateKey) && typeof val === 'number' && Number.isFinite(val) && val >= 0) {
+          devDates[dateKey] = Math.floor(val);
+        }
+      }
+      if (Object.keys(devDates).length > 0) {
+        devMap[devId] = { updatedAt: rawBucket.updatedAt, byDate: devDates };
+      }
+    }
+    if (Object.keys(devMap).length > 0) {
+      cleanByDevice = devMap;
+    }
+  }
+
   const finalByDate = pruneByClock ? pruneOldStats(cleanByDate) : cleanByDate;
   const updatedAt =
     typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now();
@@ -264,6 +298,7 @@ function sanitizeStatsRecord(raw: unknown, pruneByClock: boolean): StatsRecord |
   return {
     version: 1,
     byDate: finalByDate,
+    ...(cleanByDevice ? { byDevice: cleanByDevice } : {}),
     updatedAt,
     writerId,
   };
@@ -318,6 +353,7 @@ export function createDefaultState(): PunctaState {
     fontSize: 'md',
     accent: 'amber',
     defaultView: 'notes',
+    dayStartHour: 4,
     hoverSwitchTabs: false,
     zenScale: 'year',
     zenAnchor: '',
@@ -436,17 +472,19 @@ export function syncThemeCache(
  */
 export function applyDailyResets(
   state: PunctaState,
-  todayKey: string = getLocalDateKey()
+  todayKey?: string
 ): { state: PunctaState; changedNoteIds: string[] } {
+  const effectiveToday =
+    todayKey ?? getLocalDateKey(new Date(), state.meta.settings.dayStartHour ?? 4);
   const changedNoteIds: string[] = [];
   const nextNotes = state.meta.notes.map((note) => {
-    if (!note.dailyReset || note.lastResetDate >= todayKey) {
+    if (!note.dailyReset || note.lastResetDate >= effectiveToday) {
       return note;
     }
     changedNoteIds.push(note.id);
     return {
       ...note,
-      lastResetDate: todayKey,
+      lastResetDate: effectiveToday,
     };
   });
 
@@ -528,14 +566,33 @@ export function mergeStatesPerNote(
     if (localNote && syncNote) {
       const localHasContent = Object.prototype.hasOwnProperty.call(localState.contents, id);
       const syncHasContent = Object.prototype.hasOwnProperty.call(syncState.contents, id);
-      const useLocal =
+      const useLocalContent =
         !syncHasContent || (localHasContent && localNote.updatedAt >= syncNote.updatedAt);
-      const chosenNote = useLocal ? localNote : syncNote;
-      if (isDeleted(chosenNote)) continue;
-      const chosenContent = useLocal
+      const localTitleTs = localNote.titleUpdatedAt ?? localNote.updatedAt;
+      const syncTitleTs = syncNote.titleUpdatedAt ?? syncNote.updatedAt;
+      const useLocalMeta = localTitleTs >= syncTitleTs;
+
+      const contentNote = useLocalContent ? localNote : syncNote;
+      const metaNote = useLocalMeta ? localNote : syncNote;
+      const effectiveUpdatedAt = Math.max(contentNote.updatedAt, metaNote.titleUpdatedAt ?? metaNote.updatedAt);
+      if (
+        Object.prototype.hasOwnProperty.call(deletedNotes, id) &&
+        deletedNotes[id] >= effectiveUpdatedAt
+      ) {
+        continue;
+      }
+
+      const mergedNote: NoteMeta = {
+        ...contentNote,
+        title: metaNote.title,
+        dailyReset: metaNote.dailyReset,
+        lastResetDate: metaNote.lastResetDate,
+        ...(metaNote.titleUpdatedAt !== undefined ? { titleUpdatedAt: metaNote.titleUpdatedAt } : {}),
+      };
+      const chosenContent = useLocalContent
         ? (localHasContent ? localState.contents[id] : '')
         : (syncHasContent ? syncState.contents[id] : '');
-      mergedNotes.push(chosenNote);
+      mergedNotes.push(mergedNote);
       mergedContents[id] = chosenContent;
     } else {
       const source = localNote ? localState : syncState;
@@ -702,6 +759,11 @@ export function parseFullBackupJson(raw: string): PunctaState | null {
       version: 1,
       notes,
       settings,
+      settingsUpdatedAt:
+        typeof rawMeta.settingsUpdatedAt === 'number' && Number.isFinite(rawMeta.settingsUpdatedAt)
+          ? rawMeta.settingsUpdatedAt
+          : updatedAt,
+      deletedNotes: sanitizeTombstones(rawMeta.deletedNotes),
       updatedAt,
       writerId,
     },
@@ -710,7 +772,12 @@ export function parseFullBackupJson(raw: string): PunctaState | null {
   };
 }
 
-function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | null {
+interface HydratedStorageResult {
+  state: PunctaState;
+  incompleteNoteIds: Set<string>;
+}
+
+function hydrateFromFlatStorageDetailed(raw: Record<string, unknown>): HydratedStorageResult | null {
   const rawMeta = raw[META_STORAGE_KEY];
   if (!isPlainObject(rawMeta) || rawMeta.version !== 1 || !Array.isArray(rawMeta.notes)) {
     return null;
@@ -731,17 +798,22 @@ function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | nul
 
   const hydratedNotes: NoteMeta[] = [];
   const contents: Record<string, string> = {};
+  const incompleteNoteIds = new Set<string>();
   let intactCount = 0;
   for (const note of notes) {
     const assembled = reassembleNoteFromStorage(note.id, raw);
-    if (assembled) {
+    const matchesRevision =
+      assembled !== null && (note.updatedAt === 0 || assembled.updatedAt === note.updatedAt);
+    if (matchesRevision && assembled) {
       intactCount += 1;
       hydratedNotes.push(note);
       contents[note.id] = assembled.content;
     } else {
-      // Keep note entry in meta with updatedAt=0 and omit from contents so mergeStatesPerNote
-      // preserves valid local content instead of treating a missing sync chunk as a remote deletion.
-      hydratedNotes.push({ ...note, updatedAt: 0 });
+      // Chunks are missing, mixed across revisions, or still older than meta_v1.
+      // Keep the note's real meta timestamp and omit from contents so local content is preserved
+      // and flushToChromeSync knows not to overwrite this arriving remote note.
+      incompleteNoteIds.add(note.id);
+      hydratedNotes.push(note);
     }
   }
 
@@ -772,7 +844,11 @@ function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | nul
 
   const stats = sanitizeStatsRecord(raw[STATS_STORAGE_KEY], true) ?? createEmptyStats(TAB_WRITER_ID);
 
-  return { meta, contents, stats };
+  return { state: { meta, contents, stats }, incompleteNoteIds };
+}
+
+function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | null {
+  return hydrateFromFlatStorageDetailed(raw)?.state ?? null;
 }
 
 function flattenStateToStorage(state: PunctaState): Record<string, unknown> {
@@ -1055,7 +1131,12 @@ export class HybridStorageManager {
         this.saveImmediateFallback(state);
       }
     }
-    if (hadPendingSync && hasChromeStorage() && !state.meta.settings.localOnly) {
+    if (
+      hadPendingSync &&
+      hasChromeStorage() &&
+      !state.meta.settings.localOnly &&
+      !state.meta.settings.syncPending
+    ) {
       void this.flushToChromeSync(state);
     }
   }
@@ -1193,6 +1274,19 @@ export class HybridStorageManager {
 
       // Read before write: another device may have changed notes this one has not seen yet
       const existing = await chrome.storage.sync.get(null).catch(() => null);
+      // Re-check latest mode after await: user may have enabled Local-only while reading sync
+      const latestSettings = this.latestState?.meta.settings;
+      if (latestSettings?.localOnly || latestSettings?.syncPending) {
+        this.emitStatus({
+          state: 'local-only',
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(this.latestState ?? state)),
+          quotaBytes: SYNC_QUOTA_BYTES,
+          message: latestSettings.localOnly
+            ? 'Local-only mode (Chrome Sync disabled)'
+            : 'Saved on this device. Syncing starts once you agree to it',
+        });
+        return;
+      }
       if (!existing) {
         this.emitStatus({
           state: 'local-only',
@@ -1202,7 +1296,19 @@ export class HybridStorageManager {
         });
         return;
       }
-      const remote = hydrateFromFlatStorage(existing);
+      const remoteResult = hydrateFromFlatStorageDetailed(existing);
+      const remote = remoteResult?.state ?? null;
+      if (remoteResult && remoteResult.incompleteNoteIds.size > 0) {
+        // Remote sync has a note whose chunks are still arriving; defer writing so we never overwrite it
+        if (remote) this.adoptRemoteState(remote);
+        this.emitStatus({
+          state: 'saving',
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
+          quotaBytes: SYNC_QUOTA_BYTES,
+          message: 'Waiting for incoming Chrome Sync note chunks',
+        });
+        return;
+      }
       if (!remote && state.meta.notes.every((n) => n.updatedAt === 0)) {
         // Only starter content so far: the real notes may simply not have arrived yet
         this.emitStatus({
@@ -1238,24 +1344,17 @@ export class HybridStorageManager {
         return;
       }
 
+      // Final mode check immediately before writing to Chrome Sync
+      if (this.latestState?.meta.settings.localOnly || this.latestState?.meta.settings.syncPending) {
+        return;
+      }
+
       try {
         const staleKeys = this.collectStaleKeys(outgoing, Object.keys(existing));
-        // Write new chunks BEFORE removing stale keys so a failed set() never leaves meta pointing to missing chunks.
-        // If set() hits transient quota while shrinking, remove stale keys and retry once.
-        try {
-          await chrome.storage.sync.set(flat);
-          if (staleKeys.length > 0) {
-            await chrome.storage.sync.remove(staleKeys);
-          }
-        } catch (firstErr) {
-          const errMsg = firstErr instanceof Error ? firstErr.message : String(firstErr);
-          const isQuotaError = /quota|bytes|max_items/i.test(errMsg);
-          if (isQuotaError && staleKeys.length > 0) {
-            await chrome.storage.sync.remove(staleKeys);
-            await chrome.storage.sync.set(flat);
-          } else {
-            throw firstErr;
-          }
+        // Write new chunks BEFORE removing stale keys; if set() fails, leave existing cloud data intact
+        await chrome.storage.sync.set(flat);
+        if (staleKeys.length > 0) {
+          await chrome.storage.sync.remove(staleKeys);
         }
 
         if (this.syncOverflow) {
@@ -1331,8 +1430,29 @@ export class HybridStorageManager {
     for (let i = 0; i < prev.meta.notes.length; i += 1) {
       const a = prev.meta.notes[i];
       const b = next.meta.notes[i];
-      if (a.id !== b.id || a.title !== b.title || a.updatedAt !== b.updatedAt) return true;
+      if (
+        a.id !== b.id ||
+        a.title !== b.title ||
+        a.updatedAt !== b.updatedAt ||
+        a.dailyReset !== b.dailyReset ||
+        a.lastResetDate !== b.lastResetDate ||
+        (a.titleUpdatedAt ?? a.updatedAt) !== (b.titleUpdatedAt ?? b.updatedAt)
+      ) {
+        return true;
+      }
       if ((prev.contents[a.id] ?? '') !== (next.contents[b.id] ?? '')) return true;
+    }
+    const prevDel = prev.meta.deletedNotes ?? {};
+    const nextDel = next.meta.deletedNotes ?? {};
+    const prevDelKeys = Object.keys(prevDel);
+    if (prevDelKeys.length !== Object.keys(nextDel).length) return true;
+    for (const k of prevDelKeys) {
+      if (prevDel[k] !== nextDel[k]) return true;
+    }
+    const prevStatsKeys = Object.keys(prev.stats.byDate);
+    if (prevStatsKeys.length !== Object.keys(next.stats.byDate).length) return true;
+    for (const k of prevStatsKeys) {
+      if (prev.stats.byDate[k] !== next.stats.byDate[k]) return true;
     }
     return false;
   }

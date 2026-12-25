@@ -20,6 +20,8 @@ export type AppView = 'notes' | 'bookmarks' | 'zen';
 
 export type DefaultViewMode = 'notes' | 'bookmarks' | 'last';
 
+export type DayStartHour = 0 | 3 | 4 | 5;
+
 export type PinnedGroupsStyle = 'rail' | 'pods' | 'dock';
 
 export type PinnedRailSide = 'left' | 'right';
@@ -31,6 +33,8 @@ export interface NoteMeta {
   dailyReset: boolean;
   lastResetDate: string; // YYYY-MM-DD local
   updatedAt: number;
+  /** When title or dailyReset last changed, tracked apart from content edits */
+  titleUpdatedAt?: number;
 }
 
 export interface BookmarkGroup {
@@ -45,6 +49,7 @@ export interface AppSettings {
   fontSize?: EditorFontSize;
   accent: AccentValue;
   defaultView?: DefaultViewMode;
+  dayStartHour?: DayStartHour;
   hoverSwitchTabs?: boolean;
   zenScale: StatsScale;
   zenAnchor: string;
@@ -80,10 +85,17 @@ export interface MetaRecord {
   writerId: string;
 }
 
+export interface DeviceStatsBucket {
+  updatedAt: number;
+  byDate: Record<string, number>;
+}
+
 export interface StatsRecord {
   version: 1;
   /** Map of local YYYY-MM-DD -> completed task dots count (pruned to rolling 400 days) */
   byDate: Record<string, number>;
+  /** Recent per-device counts (rolling 30 days) so unchecks stick and multi-device counts add accurately */
+  byDevice?: Record<string, DeviceStatsBucket>;
   updatedAt: number;
   writerId: string;
 }

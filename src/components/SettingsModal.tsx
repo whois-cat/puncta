@@ -3,6 +3,7 @@ import {
   ACCENT_PRESETS,
   type AccentValue,
   type CanvasTone,
+  type DayStartHour,
   type DefaultViewMode,
   type EditorFontSize,
   type NoteMeta,
@@ -34,6 +35,7 @@ interface SettingsModalProps {
   fontSize: EditorFontSize;
   accent: AccentValue;
   defaultView: DefaultViewMode;
+  dayStartHour: DayStartHour;
   hoverSwitchTabs: boolean;
   zenShowQuoteFallback: boolean;
   showBookmarkToTaskAction: boolean;
@@ -51,6 +53,7 @@ interface SettingsModalProps {
   onChangeFontSize: (size: EditorFontSize) => void;
   onChangeAccent: (accent: AccentValue) => void;
   onChangeDefaultView: (view: DefaultViewMode) => void;
+  onChangeDayStartHour: (hour: DayStartHour) => void;
   onToggleHoverSwitchTabs: (enabled: boolean) => void;
   onToggleQuoteFallback: (enabled: boolean) => void;
   onToggleBookmarkToTask: (enabled: boolean) => void;
@@ -106,6 +109,13 @@ const DEFAULT_VIEWS: ReadonlyArray<{ id: DefaultViewMode; label: string }> = [
   { id: 'last', label: 'Last' },
 ];
 
+const DAY_START_HOURS: ReadonlyArray<{ id: DayStartHour; label: string }> = [
+  { id: 0, label: '00:00' },
+  { id: 3, label: '03:00' },
+  { id: 4, label: '04:00' },
+  { id: 5, label: '05:00' },
+];
+
 const PIN_LAYOUTS: ReadonlyArray<{ id: PinnedGroupsStyle; label: string }> = [
   { id: 'rail', label: 'Side rail' },
   { id: 'pods', label: 'Pods' },
@@ -137,6 +147,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   fontSize,
   accent,
   defaultView,
+  dayStartHour,
   hoverSwitchTabs,
   zenShowQuoteFallback,
   showBookmarkToTaskAction,
@@ -154,6 +165,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onChangeFontSize,
   onChangeAccent,
   onChangeDefaultView,
+  onChangeDayStartHour,
   onToggleHoverSwitchTabs,
   onToggleQuoteFallback,
   onToggleBookmarkToTask,
@@ -604,6 +616,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Focus &amp; {activeNote ? `Sheet (${activeNote.title})` : 'Routine'}
                 </div>
                 <div className="settings-group-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <span className="settings-row-title">Day starts at</span>
+                      <span className="settings-row-desc">
+                        When Daily routines reset (night owls: keep 04:00)
+                      </span>
+                    </div>
+                    <div
+                      className="settings-inline-seg"
+                      role="radiogroup"
+                      aria-label="Day start hour"
+                    >
+                      {DAY_START_HOURS.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={dayStartHour === item.id}
+                          className={dayStartHour === item.id ? 'is-active' : ''}
+                          onClick={() => onChangeDayStartHour(item.id)}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
                   {activeNote && (
                     <div className="settings-row">
                       <div className="settings-row-info">

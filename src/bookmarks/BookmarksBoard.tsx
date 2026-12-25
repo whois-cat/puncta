@@ -48,6 +48,7 @@ interface BookmarksBoardProps {
   onRequestPermission: () => Promise<void>;
   onRefresh: () => Promise<void>;
   onTogglePinPage: (pageId: string) => void;
+  onRemapPinId: (oldId: string, newId: string) => void;
   onToggleEnablePinnedGroups: (enabled: boolean) => void;
   onTogglePinnedRailSide: () => void;
   onUpdatePinnedGroups: (groups: BookmarkGroup[]) => void;
@@ -541,6 +542,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
   onRequestPermission,
   onRefresh,
   onTogglePinPage,
+  onRemapPinId,
   onToggleEnablePinnedGroups,
   onTogglePinnedRailSide,
   onUpdatePinnedGroups,
@@ -654,6 +656,17 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
     const sourceFolder = folders.find((f) => f.id === sourceId);
     if (!sourceFolder) return;
 
+    if (
+      typeof sourceFolder.syncing === 'boolean' &&
+      typeof targetFolder.syncing === 'boolean' &&
+      sourceFolder.syncing !== targetFolder.syncing
+    ) {
+      const msg = targetFolder.syncing
+        ? `Move local folder "${sourceFolder.title}" into synced account folder "${targetFolder.title}"? Its bookmarks will start syncing with your Google account.`
+        : `Move synced folder "${sourceFolder.title}" into local folder "${targetFolder.title}"? Its bookmarks will stay on this device only.`;
+      if (!window.confirm(msg)) return;
+    }
+
     try {
       await moveBookmarkToParent(sourceFolder.id, targetFolder.id);
       if (sheet?.kind === 'folder' && sheet.id === sourceFolder.id) {
@@ -662,7 +675,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
       await onRefresh();
       onNotify(`Moved "${sourceFolder.title}" into "${targetFolder.title}"`);
     } catch {
-      onNotify('Chrome can’t move folders between your account and this device');
+      onNotify(`Could not move "${sourceFolder.title}" into "${targetFolder.title}"`);
     }
   };
 
@@ -1499,7 +1512,10 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
     const snap = undoToast.snapshot;
     setUndoToast(null);
     try {
-      await restoreBookmarkLink(snap);
+      const newId = await restoreBookmarkLink(snap);
+      if (newId && snap.oldId && newId !== snap.oldId) {
+        onRemapPinId(snap.oldId, newId);
+      }
       await onRefresh();
     } catch {
       onNotify(`Could not restore "${snap.title}"`);

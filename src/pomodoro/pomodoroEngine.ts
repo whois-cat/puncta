@@ -179,10 +179,12 @@ async function readRaw(): Promise<unknown> {
 export async function loadPomodoroState(): Promise<PomodoroState> {
   const now = Date.now();
   let state = normalizeState(await readRaw(), now);
+  // Give Chrome's background alarm handler a 5s window to fire the OS notification before completing locally
+  const graceMs = hasChromeStorage() && g.chrome?.alarms ? 5000 : 0;
   if (
     state.status === 'running' &&
     state.endTimeMs != null &&
-    state.endTimeMs <= now &&
+    now >= state.endTimeMs + graceMs &&
     state.lastCompletedEndTimeMs !== state.endTimeMs
   ) {
     state = completePomodoroPhase(state, now);

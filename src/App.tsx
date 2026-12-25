@@ -5,6 +5,7 @@ import {
   type AppView,
   type BookmarkGroup,
   type CanvasTone,
+  type DayStartHour,
   type DefaultViewMode,
   type EditorFontSize,
   type NoteMeta,
@@ -18,7 +19,6 @@ import { removePinFromAllGroups } from './bookmarks/pinnedGroups';
 import {
   HybridStorageManager,
   TAB_WRITER_ID,
-  applyDailyResets,
   createDefaultState,
   recordDeletedNotes,
   parseFullBackupJson,
@@ -137,6 +137,7 @@ export const App: React.FC = () => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [dueDailyNoteIds, setDueDailyNoteIds] = useState<string[]>([]);
 
   const [syncStatus, setSyncStatus] = useState<SyncStatus>({
     state: 'synced',
@@ -358,21 +359,54 @@ export const App: React.FC = () => {
     state?.meta.settings.fontSize,
   ]);
 
-  // Check Daily Reset if a tab stays open overnight
+  // Soft Daily Reset check for tabs left open across the day boundary:
+  // never wipes checkboxes mid-session; offers a quiet "New day · Reset" pill instead.
   useEffect(() => {
-    const handleVisibility = () => {
-      if (document.visibilityState !== 'visible') return;
+    const checkDueDaily = () => {
       const prev = stateRef.current;
       if (!prev) return;
-      const { state: next, changedNoteIds } = applyDailyResets(prev);
-      if (changedNoteIds.length === 0) return;
-      stateRef.current = next;
-      setState(next);
-      storageRef.current?.scheduleSave(next);
-      setExternalVersion((v) => v + 1);
+      const dayStartHour = prev.meta.settings.dayStartHour ?? 4;
+      const todayKey = getLocalDateKey(new Date(), dayStartHour);
+      const dueWithChecked: string[] = [];
+      const silentAdvanceIds: string[] = [];
+
+      for (const note of prev.meta.notes) {
+        if (!note.dailyReset || note.lastResetDate >= todayKey) continue;
+        if (countCompletedTasks(prev.contents[note.id] ?? '') > 0) {
+          dueWithChecked.push(note.id);
+        } else {
+          silentAdvanceIds.push(note.id);
+        }
+      }
+
+      if (silentAdvanceIds.length > 0) {
+        const silentSet = new Set(silentAdvanceIds);
+        const next: PunctaState = {
+          ...prev,
+          meta: {
+            ...prev.meta,
+            notes: prev.meta.notes.map((n) =>
+              silentSet.has(n.id) ? { ...n, lastResetDate: todayKey } : n
+            ),
+          },
+        };
+        stateRef.current = next;
+        setState(next);
+        storageRef.current?.scheduleSave(next);
+      }
+
+      setDueDailyNoteIds(dueWithChecked);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') checkDueDaily();
     };
     document.addEventListener('visibilitychange', handleVisibility);
-    return () => document.removeEventListener('visibilitychange', handleVisibility);
+    const intervalId = window.setInterval(checkDueDaily, 60_000);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.clearInterval(intervalId);
+    };
   }, []);
 
   const commitState = useCallback((updater: (prev: PunctaState) => PunctaState) => {
@@ -567,7 +601,7 @@ export const App: React.FC = () => {
         meta: {
           ...prev.meta,
           notes: prev.meta.notes.map((n) =>
-            n.id === id ? { ...n, title, updatedAt: Date.now() } : n
+            n.id === id ? { ...n, title, titleUpdatedAt: Date.now() } : n
           ),
         },
       }));
@@ -606,13 +640,20 @@ export const App: React.FC = () => {
 
   const handleToggleDailyReset = useCallback(
     (noteId: string, enabled: boolean) => {
+      const dayStartHour = stateRef.current?.meta.settings.dayStartHour ?? 4;
+      setDueDailyNoteIds((prev) => prev.filter((id) => id !== noteId));
       commitState((prev) => ({
         ...prev,
         meta: {
           ...prev.meta,
           notes: prev.meta.notes.map((n) =>
             n.id === noteId
-              ? { ...n, dailyReset: enabled, lastResetDate: getLocalDateKey(), updatedAt: Date.now() }
+              ? {
+                  ...n,
+                  dailyReset: enabled,
+                  lastResetDate: getLocalDateKey(new Date(), dayStartHour),
+                  titleUpdatedAt: Date.now(),
+                }
               : n
           ),
         },
@@ -625,6 +666,8 @@ export const App: React.FC = () => {
     (noteId: string) => {
       const current = stateRef.current;
       if (!current) return;
+      const dayStartHour = current.meta.settings.dayStartHour ?? 4;
+      setDueDailyNoteIds((prev) => prev.filter((id) => id !== noteId));
       const res = resetCompletedTasks(current.contents[noteId] ?? '');
       if (res.resetCount === 0) {
         showNotice('No completed tasks to reset');
@@ -636,7 +679,11 @@ export const App: React.FC = () => {
           ...prev.meta,
           notes: prev.meta.notes.map((n) =>
             n.id === noteId
-              ? { ...n, lastResetDate: getLocalDateKey(), updatedAt: Date.now() }
+              ? {
+                  ...n,
+                  lastResetDate: getLocalDateKey(new Date(), dayStartHour),
+                  updatedAt: Date.now(),
+                }
               : n
           ),
         },
@@ -703,6 +750,42 @@ export const App: React.FC = () => {
             settings: {
               ...prev.meta.settings,
               pinnedPageIds: next,
+              pinnedGroups: nextGroups,
+            },
+          },
+        };
+      });
+    },
+    [commitState]
+  );
+
+  const handleRemapPinId = useCallback(
+    (oldId: string, newId: string) => {
+      commitState((prev) => {
+        const pinned = prev.meta.settings.pinnedPageIds ?? [];
+        const groups = prev.meta.settings.pinnedGroups ?? [];
+        const hasInPinned = pinned.includes(oldId);
+        const hasInGroups = groups.some((g) => g.itemIds.includes(oldId));
+        if (!hasInPinned && !hasInGroups) return prev;
+
+        const nextPinned = hasInPinned
+          ? pinned.map((id) => (id === oldId ? newId : id))
+          : pinned;
+        const nextGroups = hasInGroups
+          ? groups.map((g) =>
+              g.itemIds.includes(oldId)
+                ? { ...g, itemIds: g.itemIds.map((id) => (id === oldId ? newId : id)) }
+                : g
+            )
+          : groups;
+
+        return {
+          ...prev,
+          meta: {
+            ...prev.meta,
+            settings: {
+              ...prev.meta.settings,
+              pinnedPageIds: nextPinned,
               pinnedGroups: nextGroups,
             },
           },
@@ -1090,10 +1173,10 @@ export const App: React.FC = () => {
             {activeNote.dailyReset && activeCompletedCount > 0 && (
               <button
                 type="button"
-                className="sheet-reset-now-btn"
+                className={`sheet-reset-now-btn${dueDailyNoteIds.includes(activeNote.id) ? ' is-due' : ''}`}
                 onClick={() => handleManualResetChecks(activeNote.id)}
               >
-                Reset now
+                {dueDailyNoteIds.includes(activeNote.id) ? 'New day · Reset' : 'Reset now'}
               </button>
             )}
 
@@ -1138,6 +1221,7 @@ export const App: React.FC = () => {
           onRequestPermission={handleRequestBookmarks}
           onRefresh={refreshBookmarks}
           onTogglePinPage={handleTogglePinPage}
+          onRemapPinId={handleRemapPinId}
           onToggleEnablePinnedGroups={(enablePinnedGroups) =>
             commitState((prev) => ({
               ...prev,
@@ -1226,6 +1310,7 @@ export const App: React.FC = () => {
             fontSize={settings.fontSize ?? 'md'}
             accent={settings.accent}
             defaultView={settings.defaultView ?? 'notes'}
+            dayStartHour={settings.dayStartHour ?? 4}
             hoverSwitchTabs={Boolean(settings.hoverSwitchTabs)}
             zenShowQuoteFallback={settings.zenShowQuoteFallback}
             showBookmarkToTaskAction={Boolean(settings.showBookmarkToTaskAction)}
@@ -1266,6 +1351,12 @@ export const App: React.FC = () => {
               commitState((prev) => ({
                 ...prev,
                 meta: { ...prev.meta, settings: { ...prev.meta.settings, defaultView } },
+              }))
+            }
+            onChangeDayStartHour={(dayStartHour: DayStartHour) =>
+              commitState((prev) => ({
+                ...prev,
+                meta: { ...prev.meta, settings: { ...prev.meta.settings, dayStartHour } },
               }))
             }
             onToggleHoverSwitchTabs={(hoverSwitchTabs) =>
