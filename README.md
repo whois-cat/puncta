@@ -36,7 +36,7 @@ Puncta gives you a blank page that remembers things. Dump the thought, start a t
 
 **A place for stray thoughts.** Open a tab, type, close it. It's saved. Write in Markdown or just write.
 
-**Routines without the guilt.** Mark a sheet as `Daily` and its checkboxes clear themselves every morning. No red badges, no "overdue". Your finished dots stay on the heatmap.
+**Routines without the guilt.** Mark a sheet as `Daily` and its checkboxes clear themselves every morning, at 04:00 unless you pick another hour. No red badges, no "overdue". Your finished dots stay on the heatmap.
 
 **One button to hide everything.** `⌘.` leaves you with a Pomodoro timer and a year of dots. The timer keeps running even if you close the tab.
 

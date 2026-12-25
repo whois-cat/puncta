@@ -21,6 +21,7 @@ import {
   TAB_WRITER_ID,
   createDefaultState,
   recordDeletedNotes,
+  restoreBackup,
   parseFullBackupJson,
   serializeFullBackupJson,
 } from './storage/hybridStorage';
@@ -136,6 +137,8 @@ export const App: React.FC = () => {
   const [externalVersion, setExternalVersion] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [dueDailyNoteIds, setDueDailyNoteIds] = useState<string[]>([]);
 
@@ -241,6 +244,7 @@ export const App: React.FC = () => {
       onSyncStatus: (status) => {
         setSyncStatus(status);
       },
+      onLocalSaveFailed: setSaveFailed,
     });
     storageRef.current = manager;
 
@@ -262,7 +266,7 @@ export const App: React.FC = () => {
         loaded.meta.settings.canvasTone ?? 'crisp',
         loaded.meta.settings.fontSize ?? 'md'
       );
-    });
+    }).catch(() => setLoadFailed(true));
     manager.subscribe();
     void refreshBookmarks();
 
@@ -963,28 +967,7 @@ export const App: React.FC = () => {
       if (!window.confirm('Restore this backup? It replaces all current sheets and settings.')) {
         return null;
       }
-      const now = Date.now();
-      // Restoring is an edit made now, otherwise newer copies in other tabs or devices would undo it
-      const restored: PunctaState = {
-        meta: {
-          ...parsed.meta,
-          notes: parsed.meta.notes.map((n) => ({ ...n, updatedAt: now })),
-          settings: {
-            ...parsed.meta.settings,
-            localOnly: current.meta.settings.localOnly,
-            syncPending: current.meta.settings.syncPending,
-          },
-          deletedNotes: recordDeletedNotes(current.meta, parsed.meta.notes, now - 1),
-          updatedAt: now,
-          writerId: TAB_WRITER_ID,
-        },
-        contents: parsed.contents,
-        stats: {
-          ...parsed.stats,
-          updatedAt: now,
-          writerId: TAB_WRITER_ID,
-        },
-      };
+      const restored = restoreBackup(current, parsed);
       commitState(() => restored);
       setExternalVersion((v) => v + 1);
       setSettingsOpen(false);
@@ -1009,6 +992,24 @@ export const App: React.FC = () => {
     },
     [commitState, showNotice]
   );
+
+  if (!state && loadFailed) {
+    return (
+      <main className="error-boundary-shell" role="alert">
+        <div className="error-boundary-card">
+          <h1>Couldn’t open your notes</h1>
+          <p>Chrome couldn’t read Puncta’s saved data. Puncta hasn’t changed anything. Try again, or restart Chrome.</p>
+          <button
+            type="button"
+            className="mac-btn mac-btn--primary"
+            onClick={() => window.location.reload()}
+          >
+            Try again
+          </button>
+        </div>
+      </main>
+    );
+  }
 
   if (!state) {
     return <div className="app-shell" />;
@@ -1133,6 +1134,24 @@ export const App: React.FC = () => {
           )}
         </div>
       </header>
+
+      {saveFailed && (
+        <aside className="sync-notice" role="alert">
+          <p>
+            Chrome couldn’t save your latest changes. Keep this tab open, check free disk space and
+            try again.
+          </p>
+          <div className="sync-notice-actions">
+            <button
+              type="button"
+              className="mac-btn mac-btn--primary"
+              onClick={() => void storageRef.current?.retryLocalSave()}
+            >
+              Try again
+            </button>
+          </div>
+        </aside>
+      )}
 
       {settings.syncPending && (
         <aside className="sync-notice" aria-label="Chrome Sync">

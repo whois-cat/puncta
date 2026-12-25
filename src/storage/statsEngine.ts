@@ -6,19 +6,23 @@ export const MAX_STATS_RETENTION_DAYS = 400;
 const DEVICE_STATS_RETENTION_DAYS = 30;
 const MAX_TRACKED_DEVICES = 12;
 const DEVICE_ID_STORAGE_KEY = 'puncta_device_id_v1';
+const LEGACY_DEVICE_KEY = 'legacy';
 
 let cachedDeviceId: string | null = null;
 
 export function getStatsDeviceId(fallbackWriterId: string): string {
+  if (typeof window === 'undefined' || typeof window.localStorage === 'undefined') {
+    return fallbackWriterId;
+  }
   if (cachedDeviceId) return cachedDeviceId;
   try {
-    const existing = globalThis.localStorage?.getItem(DEVICE_ID_STORAGE_KEY);
+    const existing = window.localStorage.getItem(DEVICE_ID_STORAGE_KEY);
     if (existing && /^[a-zA-Z0-9_-]{4,48}$/.test(existing)) {
       cachedDeviceId = existing;
       return existing;
     }
     const created = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-    globalThis.localStorage?.setItem(DEVICE_ID_STORAGE_KEY, created);
+    window.localStorage.setItem(DEVICE_ID_STORAGE_KEY, created);
     cachedDeviceId = created;
     return created;
   } catch {
@@ -187,13 +191,20 @@ function pruneByDevice(
   now: Date = new Date()
 ): Record<string, DeviceStatsBucket> | undefined {
   if (!byDevice) return undefined;
-  const entries = Object.entries(byDevice)
-    .filter(([devId, bucket]) => devId.length > 0 && devId.length <= 64 && bucket && typeof bucket.updatedAt === 'number')
+  const validEntries = Object.entries(byDevice).filter(
+    ([devId, bucket]) =>
+      devId.length > 0 && devId.length <= 64 && bucket && typeof bucket.updatedAt === 'number'
+  );
+  // Always keep the shared 'legacy' upgrade bucket when present so it is never evicted by device caps
+  const legacyEntry = validEntries.find(([id]) => id === LEGACY_DEVICE_KEY);
+  const deviceEntries = validEntries
+    .filter(([id]) => id !== LEGACY_DEVICE_KEY)
     .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_TRACKED_DEVICES);
+  const kept = legacyEntry ? [legacyEntry, ...deviceEntries] : deviceEntries;
 
   const next: Record<string, DeviceStatsBucket> = {};
-  for (const [devId, bucket] of entries) {
+  for (const [devId, bucket] of kept) {
     const pruned = pruneDeviceByDate(bucket.byDate, now);
     if (Object.keys(pruned).length > 0) {
       next[devId] = { updatedAt: bucket.updatedAt, byDate: pruned };
@@ -233,25 +244,46 @@ export function recordTaskCompletionDelta(
   const ts = Date.now();
 
   const existingByDevice = pruneByDevice(stats.byDevice, now) ?? {};
-  const existingBucket = existingByDevice[deviceId];
+  const nextByDevice: Record<string, DeviceStatsBucket> = { ...existingByDevice };
   const prevTotal = stats.byDate[today] ?? 0;
 
-  let nextDeviceVal: number;
-  if (existingBucket && Object.prototype.hasOwnProperty.call(existingBucket.byDate, today)) {
-    nextDeviceVal = Math.max(0, existingBucket.byDate[today] + delta);
-  } else {
-    // Seed this device's count from the difference between total and other known devices
-    const othersSum = sumDeviceDate(existingByDevice, today) ?? 0;
-    const inferredSelf = Math.max(0, prevTotal - othersSum);
-    nextDeviceVal = Math.max(0, inferredSelf + delta);
+  // Carry any pre-upgrade total (not yet accounted for in byDevice) into a shared 'legacy' bucket
+  // so two devices upgrading on the same day never double-count the old total.
+  const knownSum = sumDeviceDate(existingByDevice, today) ?? 0;
+  const unaccounted = Math.max(0, prevTotal - knownSum);
+  if (unaccounted > 0) {
+    const prevLegacy = nextByDevice[LEGACY_DEVICE_KEY];
+    const prevLegacyVal = prevLegacy?.byDate[today] ?? 0;
+    nextByDevice[LEGACY_DEVICE_KEY] = {
+      updatedAt: prevLegacy?.updatedAt ?? 1,
+      byDate: pruneDeviceByDate(
+        { ...(prevLegacy?.byDate ?? {}), [today]: prevLegacyVal + unaccounted },
+        now
+      ),
+    };
   }
 
-  const nextByDevice: Record<string, DeviceStatsBucket> = {
-    ...existingByDevice,
-    [deviceId]: {
-      updatedAt: Math.max(ts, (existingBucket?.updatedAt ?? 0) + 1),
-      byDate: pruneDeviceByDate({ ...(existingBucket?.byDate ?? {}), [today]: nextDeviceVal }, now),
-    },
+  const selfBucket = nextByDevice[deviceId];
+  const curSelf = selfBucket?.byDate[today] ?? 0;
+  let nextSelf = curSelf + delta;
+
+  if (nextSelf < 0) {
+    // User unchecked a task originally counted in the pre-upgrade 'legacy' bucket
+    const overflowNeg = -nextSelf;
+    nextSelf = 0;
+    const curLegacy = nextByDevice[LEGACY_DEVICE_KEY];
+    if (curLegacy && Object.prototype.hasOwnProperty.call(curLegacy.byDate, today)) {
+      const nextLegacyVal = Math.max(0, curLegacy.byDate[today] - overflowNeg);
+      nextByDevice[LEGACY_DEVICE_KEY] = {
+        updatedAt: Math.max(ts, curLegacy.updatedAt + 1),
+        byDate: pruneDeviceByDate({ ...curLegacy.byDate, [today]: nextLegacyVal }, now),
+      };
+    }
+  }
+
+  nextByDevice[deviceId] = {
+    updatedAt: Math.max(ts, (selfBucket?.updatedAt ?? 0) + 1),
+    byDate: pruneDeviceByDate({ ...(selfBucket?.byDate ?? {}), [today]: nextSelf }, now),
   };
 
   const nextTotal = sumDeviceDate(nextByDevice, today) ?? Math.max(0, prevTotal + delta);
@@ -284,7 +316,16 @@ export function mergeStatsRecords(a: StatsRecord, b: StatsRecord): StatsRecord {
     const ba = a.byDevice?.[devId];
     const bb = b.byDevice?.[devId];
     if (ba && bb) {
-      mergedByDevice[devId] = bb.updatedAt > ba.updatedAt ? bb : ba;
+      if (devId === LEGACY_DEVICE_KEY && ba.updatedAt === bb.updatedAt) {
+        // Both devices auto-seeded the shared legacy bucket on upgrade day: take max per date once
+        const legacyDates: Record<string, number> = { ...ba.byDate };
+        for (const [d, v] of Object.entries(bb.byDate)) {
+          legacyDates[d] = Math.max(legacyDates[d] ?? 0, v);
+        }
+        mergedByDevice[devId] = { updatedAt: ba.updatedAt, byDate: legacyDates };
+      } else {
+        mergedByDevice[devId] = bb.updatedAt > ba.updatedAt ? bb : ba;
+      }
     } else if (ba) {
       mergedByDevice[devId] = ba;
     } else if (bb) {

@@ -98,6 +98,33 @@ describe('statsEngine', () => {
     expect(mergeStatsRecords(devA, devB).byDate[todayKey]).toBe(2);
   });
 
+  it('does not double-count pre-upgrade legacy completions across two devices on upgrade day', () => {
+    const today = new Date();
+    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+    // Both devices start with 5 pre-upgrade completions (no byDevice yet)
+    const preUpgrade = {
+      version: 1 as const,
+      byDate: { [todayKey]: 5 },
+      updatedAt: 100,
+      writerId: 'old',
+    };
+
+    const afterA = recordTaskCompletionDelta(preUpgrade, 1, 'dev-a', today);
+    const afterB = recordTaskCompletionDelta(preUpgrade, 1, 'dev-b', today);
+    expect(afterA.byDate[todayKey]).toBe(6);
+    expect(afterB.byDate[todayKey]).toBe(6);
+
+    // Merging both must yield 5 + 1 + 1 = 7, NOT 12
+    const merged = mergeStatsRecords(afterA, afterB);
+    expect(merged.byDate[todayKey]).toBe(7);
+
+    // Unchecking one pre-upgrade task on dev-a drops total from 5 to 4 and sticks against old cloud
+    const uncheckedLegacy = recordTaskCompletionDelta(preUpgrade, -1, 'dev-a', today);
+    expect(uncheckedLegacy.byDate[todayKey]).toBe(4);
+    expect(mergeStatsRecords(uncheckedLegacy, preUpgrade).byDate[todayKey]).toBe(4);
+  });
+
   it('builds Day, Week, Month, and 52-week Year progress models', () => {
     const now = new Date(2026, 11, 21, 14, 0); // Monday, Dec 21, 2026
     const byDate = {
