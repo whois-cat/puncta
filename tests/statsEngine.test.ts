@@ -61,6 +61,43 @@ describe('statsEngine', () => {
     expect(merged.byDate['2026-12-19']).toBe(2);
   });
 
+  it('keeps an unchecked task at 0 after merging with older cloud stats and sums independent devices', () => {
+    const today = new Date();
+    const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+    const checked = recordTaskCompletionDelta(
+      { version: 1, byDate: {}, updatedAt: 100, writerId: 'dev-a' },
+      1,
+      'dev-a',
+      today
+    );
+    expect(checked.byDate[todayKey]).toBe(1);
+
+    const unchecked = recordTaskCompletionDelta(checked, -1, 'dev-a', today);
+    expect(unchecked.byDate[todayKey]).toBeUndefined();
+
+    // Merging local uncheck with older remote snapshot that still had 1 must stay 0
+    const mergedAfterUncheck = mergeStatsRecords(unchecked, checked);
+    expect(mergedAfterUncheck.byDate[todayKey]).toBeUndefined();
+
+    // Two distinct devices checking 1 task each on the same day add up to 2
+    const devA = {
+      version: 1 as const,
+      byDate: { [todayKey]: 1 },
+      byDevice: { devA: { updatedAt: 200, byDate: { [todayKey]: 1 } } },
+      updatedAt: 200,
+      writerId: 'devA',
+    };
+    const devB = {
+      version: 1 as const,
+      byDate: { [todayKey]: 1 },
+      byDevice: { devB: { updatedAt: 210, byDate: { [todayKey]: 1 } } },
+      updatedAt: 210,
+      writerId: 'devB',
+    };
+    expect(mergeStatsRecords(devA, devB).byDate[todayKey]).toBe(2);
+  });
+
   it('builds Day, Week, Month, and 52-week Year progress models', () => {
     const now = new Date(2026, 11, 21, 14, 0); // Monday, Dec 21, 2026
     const byDate = {

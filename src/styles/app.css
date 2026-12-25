@@ -970,6 +970,18 @@ input[type='search']::-webkit-search-cancel-button {
   color: var(--text);
 }
 
+.sheet-reset-now-btn.is-due {
+  background: var(--accent-softer);
+  border-color: var(--accent-soft);
+  color: var(--text);
+  font-weight: 560;
+}
+
+.sheet-reset-now-btn.is-due:hover {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 .editor-shell {
   position: relative;
 }
@@ -2828,6 +2840,15 @@ input[type='search']::-webkit-search-cancel-button {
   border: 1px solid var(--border);
   box-shadow: var(--shadow-sm), var(--specular-top);
   min-height: 108px;
+}
+
+/* Lift pinned stacking context above Pages & Folders whenever a pin popover menu is open (Rail, Dock & Pods) */
+.craft-bm-section:has(.is-menu-open),
+.craft-pin-rail-stage:has(.is-menu-open),
+.craft-pin-rail-canvas:has(.is-menu-open),
+.craft-pin-cluster:has(.is-menu-open) {
+  position: relative;
+  z-index: 60;
 }
 
 .craft-pin-rail-empty {

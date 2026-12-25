@@ -150,7 +150,13 @@ export function reassembleNoteFromStorage(
   const parts: string[] = [];
   for (let i = 0; i < first.c; i += 1) {
     const chunk = storage[noteChunkKey(noteId, i)];
-    if (!isNoteChunkRecord(chunk) || chunk.i !== i || chunk.c !== first.c) {
+    if (
+      !isNoteChunkRecord(chunk) ||
+      chunk.i !== i ||
+      chunk.c !== first.c ||
+      chunk.u !== first.u ||
+      chunk.w !== first.w
+    ) {
       return null;
     }
     parts.push(chunk.d);

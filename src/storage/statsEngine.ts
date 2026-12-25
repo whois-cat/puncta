@@ -1,8 +1,30 @@
-import type { StatsRecord, StatsScale } from '../types';
+import type { DeviceStatsBucket, StatsRecord, StatsScale } from '../types';
 import { getLocalDateKey } from '../utils/urlGuard';
 
 export const STATS_STORAGE_KEY = 'stats_v1';
 export const MAX_STATS_RETENTION_DAYS = 400;
+const DEVICE_STATS_RETENTION_DAYS = 30;
+const MAX_TRACKED_DEVICES = 12;
+const DEVICE_ID_STORAGE_KEY = 'puncta_device_id_v1';
+
+let cachedDeviceId: string | null = null;
+
+export function getStatsDeviceId(fallbackWriterId: string): string {
+  if (cachedDeviceId) return cachedDeviceId;
+  try {
+    const existing = globalThis.localStorage?.getItem(DEVICE_ID_STORAGE_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{4,48}$/.test(existing)) {
+      cachedDeviceId = existing;
+      return existing;
+    }
+    const created = `dev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    globalThis.localStorage?.setItem(DEVICE_ID_STORAGE_KEY, created);
+    cachedDeviceId = created;
+    return created;
+  } catch {
+    return fallbackWriterId;
+  }
+}
 
 const DATE_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -143,6 +165,59 @@ export function pruneOldStats(
   return next;
 }
 
+function pruneDeviceByDate(
+  byDate: Record<string, number>,
+  now: Date = new Date()
+): Record<string, number> {
+  const cutoff = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  cutoff.setDate(cutoff.getDate() - DEVICE_STATS_RETENTION_DAYS);
+  const cutoffKey = getLocalDateKey(cutoff);
+
+  const next: Record<string, number> = {};
+  for (const [key, val] of Object.entries(byDate)) {
+    if (isValidStatsDateKey(key, now) && key >= cutoffKey && Number.isFinite(val) && val >= 0) {
+      next[key] = Math.floor(val);
+    }
+  }
+  return next;
+}
+
+function pruneByDevice(
+  byDevice: Record<string, DeviceStatsBucket> | undefined,
+  now: Date = new Date()
+): Record<string, DeviceStatsBucket> | undefined {
+  if (!byDevice) return undefined;
+  const entries = Object.entries(byDevice)
+    .filter(([devId, bucket]) => devId.length > 0 && devId.length <= 64 && bucket && typeof bucket.updatedAt === 'number')
+    .sort(([, a], [, b]) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_TRACKED_DEVICES);
+
+  const next: Record<string, DeviceStatsBucket> = {};
+  for (const [devId, bucket] of entries) {
+    const pruned = pruneDeviceByDate(bucket.byDate, now);
+    if (Object.keys(pruned).length > 0) {
+      next[devId] = { updatedAt: bucket.updatedAt, byDate: pruned };
+    }
+  }
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+function sumDeviceDate(
+  byDevice: Record<string, DeviceStatsBucket> | undefined,
+  dateKey: string
+): number | null {
+  if (!byDevice) return null;
+  let found = false;
+  let sum = 0;
+  for (const bucket of Object.values(byDevice)) {
+    if (Object.prototype.hasOwnProperty.call(bucket.byDate, dateKey)) {
+      found = true;
+      sum += Math.max(0, Math.floor(bucket.byDate[dateKey]));
+    }
+  }
+  return found ? sum : null;
+}
+
 /**
  * Applies a checkbox completion delta (+1 on check, -1 on uncheck) for today's local date.
  */
@@ -154,36 +229,101 @@ export function recordTaskCompletionDelta(
 ): StatsRecord {
   if (delta === 0) return stats;
   const today = getLocalDateKey(now);
-  const current = stats.byDate[today] ?? 0;
-  const nextVal = Math.max(0, current + delta);
-  const nextByDate = pruneOldStats({ ...stats.byDate, [today]: nextVal }, now);
+  const deviceId = getStatsDeviceId(writerId);
+  const ts = Date.now();
+
+  const existingByDevice = pruneByDevice(stats.byDevice, now) ?? {};
+  const existingBucket = existingByDevice[deviceId];
+  const prevTotal = stats.byDate[today] ?? 0;
+
+  let nextDeviceVal: number;
+  if (existingBucket && Object.prototype.hasOwnProperty.call(existingBucket.byDate, today)) {
+    nextDeviceVal = Math.max(0, existingBucket.byDate[today] + delta);
+  } else {
+    // Seed this device's count from the difference between total and other known devices
+    const othersSum = sumDeviceDate(existingByDevice, today) ?? 0;
+    const inferredSelf = Math.max(0, prevTotal - othersSum);
+    nextDeviceVal = Math.max(0, inferredSelf + delta);
+  }
+
+  const nextByDevice: Record<string, DeviceStatsBucket> = {
+    ...existingByDevice,
+    [deviceId]: {
+      updatedAt: Math.max(ts, (existingBucket?.updatedAt ?? 0) + 1),
+      byDate: pruneDeviceByDate({ ...(existingBucket?.byDate ?? {}), [today]: nextDeviceVal }, now),
+    },
+  };
+
+  const nextTotal = sumDeviceDate(nextByDevice, today) ?? Math.max(0, prevTotal + delta);
+  const nextByDate = pruneOldStats({ ...stats.byDate, [today]: nextTotal }, now);
 
   return {
     version: 1,
     byDate: nextByDate,
-    updatedAt: Date.now(),
+    byDevice: pruneByDevice(nextByDevice, now),
+    updatedAt: Math.max(ts, stats.updatedAt + 1),
     writerId,
   };
 }
 
 /**
- * Merges two StatsRecord maps safely (taking the higher count per date to avoid multi-device data loss).
+ * Merges two StatsRecord maps safely:
+ * - For recent dates tracked per device (byDevice), each device's latest bucket wins and
+ *   counts are summed across devices so unchecks stick on a single device while multi-device
+ *   completions add accurately.
+ * - For older/legacy dates without byDevice, takes the higher count per date.
  */
 export function mergeStatsRecords(a: StatsRecord, b: StatsRecord): StatsRecord {
+  const mergedByDevice: Record<string, DeviceStatsBucket> = {};
+  const deviceIds = new Set([
+    ...Object.keys(a.byDevice ?? {}),
+    ...Object.keys(b.byDevice ?? {}),
+  ]);
+
+  for (const devId of deviceIds) {
+    const ba = a.byDevice?.[devId];
+    const bb = b.byDevice?.[devId];
+    if (ba && bb) {
+      mergedByDevice[devId] = bb.updatedAt > ba.updatedAt ? bb : ba;
+    } else if (ba) {
+      mergedByDevice[devId] = ba;
+    } else if (bb) {
+      mergedByDevice[devId] = bb;
+    }
+  }
+
+  const cleanByDevice = pruneByDevice(mergedByDevice);
+  const deviceCoveredDates = new Set<string>();
+  if (cleanByDevice) {
+    for (const bucket of Object.values(cleanByDevice)) {
+      for (const dateKey of Object.keys(bucket.byDate)) {
+        deviceCoveredDates.add(dateKey);
+      }
+    }
+  }
+
   const merged: Record<string, number> = {};
   for (const [dateKey, count] of Object.entries(a.byDate)) {
-    if (isValidStatsDateKey(dateKey) && Number.isFinite(count) && count > 0) {
+    if (!deviceCoveredDates.has(dateKey) && isValidStatsDateKey(dateKey) && Number.isFinite(count) && count > 0) {
       merged[dateKey] = Math.floor(count);
     }
   }
   for (const [dateKey, count] of Object.entries(b.byDate)) {
-    if (isValidStatsDateKey(dateKey) && Number.isFinite(count) && count > 0) {
+    if (!deviceCoveredDates.has(dateKey) && isValidStatsDateKey(dateKey) && Number.isFinite(count) && count > 0) {
       merged[dateKey] = Math.max(merged[dateKey] ?? 0, Math.floor(count));
     }
   }
+  for (const dateKey of deviceCoveredDates) {
+    const summed = sumDeviceDate(cleanByDevice, dateKey) ?? 0;
+    if (summed > 0) {
+      merged[dateKey] = summed;
+    }
+  }
+
   return {
     version: 1,
     byDate: pruneOldStats(merged),
+    ...(cleanByDevice ? { byDevice: cleanByDevice } : {}),
     updatedAt: Math.max(a.updatedAt, b.updatedAt),
     writerId: b.updatedAt >= a.updatedAt ? b.writerId : a.writerId,
   };

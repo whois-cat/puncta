@@ -64,6 +64,14 @@ describe('syncChunker', () => {
     const reassembled = reassembleNoteFromStorage('ctrl', records);
     expect(reassembled?.content).toBe(controlHeavy);
   });
+
+  it('rejects mixed chunks from two different revisions or writers', () => {
+    const storage = {
+      note_today_0: { c: 2, i: 0, u: 1000, w: 'dev-a', d: 'OLD1 ' },
+      note_today_1: { c: 2, i: 1, u: 2000, w: 'dev-b', d: 'new2' },
+    };
+    expect(reassembleNoteFromStorage('today', storage)).toBeNull();
+  });
 });
 
 describe('hybridStorage backup & overflow merge', () => {

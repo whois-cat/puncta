@@ -334,3 +334,80 @@ describe('daily reset', () => {
     expect(applyDailyResets(state, '2026-12-24').changedNoteIds).toEqual([]);
   });
 });
+
+describe('sync integrity regressions', () => {
+  it('merges a sheet rename and a concurrent content edit without losing text', () => {
+    const base = userState('original text', 1000);
+    const edited = structuredClone(base);
+    edited.meta.notes[0].updatedAt = 2000;
+    edited.contents.today = 'new important text';
+
+    const renamed = structuredClone(base);
+    renamed.meta.notes[0].title = 'Focus';
+    renamed.meta.notes[0].titleUpdatedAt = 3000;
+
+    const merged = mergeStatesPerNote(edited, renamed, false);
+    expect(merged.meta.notes[0].title).toBe('Focus');
+    expect(merged.contents.today).toBe('new important text');
+  });
+
+  it('ignores stale chunks when meta_v1 has a newer revision and defers overwriting cloud', async () => {
+    const localInit = userState('local v2', 2000);
+    local.replace(flat(localInit));
+
+    // Cloud has meta_v1 at t=3000 for "today", but chunks are still from t=1000
+    const staleCloud = flat(userState('old v1', 1000));
+    const meta = structuredClone(staleCloud.meta_v1 as PunctaState['meta']);
+    meta.updatedAt = 3000;
+    meta.notes[0].updatedAt = 3000;
+    staleCloud.meta_v1 = meta;
+    sync.replace(staleCloud);
+
+    const tab = await openTab();
+    await settle();
+
+    // Local content must NOT be overwritten by stale cloud text
+    expect(tab.state.contents.today).toBe('local v2 today');
+    // And cloud must NOT be overwritten while remote chunks are incomplete
+    expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('aborts an in-flight sync write if Local-only is toggled while reading cloud', async () => {
+    local.replace(flat(userState('mine', Date.now() - HOUR)));
+    const tab = await openTab();
+    await settle();
+    sync.set.mockClear();
+
+    let releaseGet!: (val: Record<string, unknown>) => void;
+    sync.get.mockImplementationOnce(
+      () => new Promise<Record<string, unknown>>((resolve) => { releaseGet = resolve; })
+    );
+
+    tab.manager.scheduleSave(edit(tab.state, 'today', 'edited'));
+    await vi.advanceTimersByTimeAsync(1500);
+    // Toggle Local-only while sync.get is still pending
+    tab.manager.scheduleSave({
+      ...tab.state,
+      meta: { ...tab.state.meta, settings: { ...tab.state.meta.settings, localOnly: true } },
+    });
+    releaseGet(flat(userState('mine', Date.now() - HOUR)));
+    await settle();
+
+    expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('does not delete existing cloud chunks when sync.set fails with a quota error', async () => {
+    const initial = userState('A'.repeat(12_000), Date.now() - HOUR);
+    local.replace(flat(initial));
+    sync.replace(flat(initial));
+    const tab = await openTab();
+    await settle();
+    sync.remove.mockClear();
+
+    sync.set.mockRejectedValueOnce(new Error('QUOTA_BYTES quota exceeded'));
+    tab.manager.scheduleSave(edit(tab.state, 'today', 'short'));
+    await settle();
+
+    expect(sync.remove).not.toHaveBeenCalled();
+  });
+});
