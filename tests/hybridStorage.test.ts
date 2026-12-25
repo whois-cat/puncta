@@ -52,6 +52,7 @@ function userState(text: string, updatedAt: number): PunctaState {
   state.meta.updatedAt = updatedAt;
   state.meta.settingsUpdatedAt = updatedAt;
   state.meta.writerId = 'other-device';
+  state.meta.settings.syncPending = false;
   for (const note of state.meta.notes) {
     note.updatedAt = updatedAt;
     state.contents[note.id] = `${text} ${note.id}`;
@@ -155,6 +156,56 @@ describe('new device', () => {
     expect(tab.state.contents).toMatchObject({ today: 'real today', custom: 'real custom' });
     expect(tab.state.meta.settings.theme).toBe('dark');
     expect(sync.note('custom')).toBe('real custom');
+  });
+});
+
+describe('first-run sync notice', () => {
+  const answer = (state: PunctaState, localOnly: boolean): PunctaState => ({
+    ...state,
+    meta: { ...state.meta, settings: { ...state.meta.settings, localOnly, syncPending: false } },
+  });
+
+  it('sends nothing until the user answers, even after a reload', async () => {
+    const tab = await openTab();
+    expect(tab.state.meta.settings.syncPending).toBe(true);
+    tab.manager.scheduleSave(edit(tab.state, 'today', 'private'));
+    await settle();
+    tab.manager.flushNow();
+    const reopened = await openTab();
+    await settle();
+    expect(reopened.state.contents.today).toBe('private');
+    expect(sync.set).not.toHaveBeenCalled();
+
+    reopened.manager.scheduleSave(answer(reopened.state, false));
+    await settle();
+    expect(sync.note('today')).toBe('private');
+  });
+
+  it('never syncs after "Keep on this device"', async () => {
+    const tab = await openTab();
+    tab.manager.scheduleSave(answer(edit(tab.state, 'today', 'private'), true));
+    await settle();
+    await openTab();
+    await settle();
+    expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('agreeing does not upload untouched starter content', async () => {
+    const tab = await openTab();
+    tab.manager.scheduleSave(answer(tab.state, false));
+    await settle();
+    expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('does not ask when synced data already exists or when updating from 1.1.0', async () => {
+    sync.replace(flat(userState('real', Date.now() - HOUR)));
+    expect((await openTab()).state.meta.settings.syncPending).toBe(false);
+
+    sync.replace({});
+    const old = userState('old', Date.now() - HOUR);
+    delete old.meta.settings.syncPending;
+    local.replace(flat(old));
+    expect((await openTab()).state.meta.settings.syncPending).toBe(false);
   });
 });
 

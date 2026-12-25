@@ -57,6 +57,8 @@ export interface AppSettings {
   hideQuickSitesSection?: boolean;
   showBookmarkToTaskAction?: boolean;
   localOnly?: boolean;
+  /** Fresh install that has not answered the sync notice yet: nothing goes to Chrome Sync */
+  syncPending?: boolean;
 }
 
 export type PunctaSettings = AppSettings;

@@ -8,8 +8,8 @@ The short version: Puncta has no server. We don't receive your data, so we can't
 
 | Data | Where |
 | --- | --- |
-| Notes, settings, daily counts of finished tasks | `chrome.storage.local` on your device, plus Chrome Sync unless you turn it off |
-| Pinned bookmarks and their groups, Local-only mode | `chrome.storage.local` on your device |
+| Notes, settings, daily counts of finished tasks | `chrome.storage.local` on your device, plus Chrome Sync if you agree to it |
+| Pinned bookmarks and their groups, Local-only mode, your answer about syncing | `chrome.storage.local` on your device |
 | Focus timer | `chrome.storage.local` on your device |
 | Theme, accent, font size, last open view and sheet | `localStorage` on your device, so a new tab opens without a flash |
 | Export folder and the text last exported there | IndexedDB on your device, only if you use folder export |
@@ -18,9 +18,11 @@ Puncta has no analytics, ads or third-party trackers.
 
 ## Chrome Sync
 
-Chrome Sync is **on by default**. If you're signed in to Chrome with sync enabled, Google copies your notes, settings and task counts between your own devices through your Google account. [Google's Privacy Policy](https://policies.google.com/privacy) covers that copy. We have no access to it.
+Puncta asks about Chrome Sync on first launch. **Until you answer, nothing is sent.** If Puncta data from another of your devices is already in Chrome Sync, you've agreed before, so it doesn't ask again. If you updated from 1.1.0, your current setting stays as it was.
 
-To keep everything on one device, turn on **Local-only mode** in Settings → Data. From then on Puncta neither reads nor writes Chrome Sync. Data synced earlier stays in your Google account until you delete it in your [Chrome Sync settings](https://chrome.google.com/sync).
+With syncing on, if you're signed in to Chrome with sync enabled, Google copies your notes, settings and task counts between your own devices through your Google account. [Google's Privacy Policy](https://policies.google.com/privacy) covers that copy. We have no access to it.
+
+To keep everything on one device, choose **Keep on this device**, or turn on **Local-only mode** in Settings → Data later. From then on Puncta neither reads nor writes Chrome Sync. Data synced earlier stays in your Google account until you delete it in your [Chrome Sync settings](https://chrome.google.com/sync).
 
 Chrome Sync holds up to 100 KB. If your notes outgrow it, Puncta keeps saving on your device and pauses syncing.
 

@@ -206,6 +206,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
     hideQuickSitesSection: Boolean(obj.hideQuickSitesSection),
     showBookmarkToTaskAction: Boolean(obj.showBookmarkToTaskAction),
     localOnly: Boolean(obj.localOnly),
+    syncPending: Boolean(obj.syncPending),
   };
 }
 
@@ -329,6 +330,7 @@ export function createDefaultState(): PunctaState {
     hideQuickSitesSection: false,
     showBookmarkToTaskAction: false,
     localOnly: false,
+    syncPending: true,
   };
 
   const contents: Record<string, string> = {
@@ -577,7 +579,8 @@ export function mergeStatesPerNote(
 
 /**
  * Chrome bookmark ids are local to a profile, and Local-only mode is a per-device choice,
- * so these settings never travel through Chrome Sync.
+ * so these settings never travel through Chrome Sync. Data already in Chrome Sync means the
+ * user agreed to it on another device, so there is nothing left to ask here.
  */
 function withDeviceSettings(state: PunctaState, device?: AppSettings): PunctaState {
   return {
@@ -589,6 +592,7 @@ function withDeviceSettings(state: PunctaState, device?: AppSettings): PunctaSta
         pinnedPageIds: device?.pinnedPageIds ?? [],
         pinnedGroups: device?.pinnedGroups ?? [],
         localOnly: device?.localOnly ?? false,
+        syncPending: false,
       },
     },
   };
@@ -918,7 +922,7 @@ export class HybridStorageManager {
     const hasUnsyncedChanges = syncState
       ? this.bringsChanges(syncState, state)
       : localState !== null && localState.meta.updatedAt > 0;
-    if (hasUnsyncedChanges || this.syncOverflow) {
+    if (hasUnsyncedChanges || this.syncOverflow || state.meta.settings.syncPending) {
       await this.flushToChromeSync(state);
     } else {
       this.emitStatus({
@@ -1177,6 +1181,16 @@ export class HybridStorageManager {
         return;
       }
 
+      if (state.meta.settings.syncPending) {
+        this.emitStatus({
+          state: 'local-only',
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
+          quotaBytes: SYNC_QUOTA_BYTES,
+          message: 'Saved on this device. Syncing starts once you agree to it',
+        });
+        return;
+      }
+
       // Read before write: another device may have changed notes this one has not seen yet
       const existing = await chrome.storage.sync.get(null).catch(() => null);
       if (!existing) {
@@ -1189,6 +1203,15 @@ export class HybridStorageManager {
         return;
       }
       const remote = hydrateFromFlatStorage(existing);
+      if (!remote && state.meta.notes.every((n) => n.updatedAt === 0)) {
+        // Only starter content so far: the real notes may simply not have arrived yet
+        this.emitStatus({
+          state: 'synced',
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
+          quotaBytes: SYNC_QUOTA_BYTES,
+        });
+        return;
+      }
       const outgoing = remote ? mergeRemoteState(state, remote, this.syncOverflow) : state;
       if (remote) this.adoptRemoteState(remote);
 

@@ -114,7 +114,7 @@ They work on any keyboard layout.
 
 In your browser. Puncta has no server, so there is nothing for us to collect or leak.
 
-By default Chrome Sync carries your notes between your own devices, the same way it carries bookmarks. That copy goes through your Google account, not through us. Don't want it? Turn on **Local-only mode** in Settings → Data and nothing leaves the device.
+Chrome Sync can carry your notes between your own devices, the same way it carries bookmarks. That copy goes through your Google account, not through us. Puncta tells you this on first launch and sends nothing until you answer. Changed your mind? Flip **Local-only mode** in Settings → Data.
 
 | Permission | When | Why |
 | --- | --- | --- |

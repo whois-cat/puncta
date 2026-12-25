@@ -886,7 +886,11 @@ export const App: React.FC = () => {
         meta: {
           ...parsed.meta,
           notes: parsed.meta.notes.map((n) => ({ ...n, updatedAt: now })),
-          settings: { ...parsed.meta.settings, localOnly: current.meta.settings.localOnly },
+          settings: {
+            ...parsed.meta.settings,
+            localOnly: current.meta.settings.localOnly,
+            syncPending: current.meta.settings.syncPending,
+          },
           deletedNotes: recordDeletedNotes(current.meta, parsed.meta.notes, now - 1),
           updatedAt: now,
           writerId: TAB_WRITER_ID,
@@ -915,7 +919,7 @@ export const App: React.FC = () => {
         ...prev,
         meta: {
           ...prev.meta,
-          settings: { ...prev.meta.settings, localOnly },
+          settings: { ...prev.meta.settings, localOnly, syncPending: false },
         },
       }));
       showNotice(localOnly ? 'Local-only storage enabled' : 'Chrome Sync enabled');
@@ -1046,6 +1050,24 @@ export const App: React.FC = () => {
           )}
         </div>
       </header>
+
+      {settings.syncPending && (
+        <aside className="sync-notice" aria-label="Chrome Sync">
+          <p>Your notes sync between your devices through your Google account.</p>
+          <div className="sync-notice-actions">
+            <button type="button" className="mac-btn" onClick={() => handleToggleLocalOnly(true)}>
+              Keep on this device
+            </button>
+            <button
+              type="button"
+              className="mac-btn mac-btn--primary"
+              onClick={() => handleToggleLocalOnly(false)}
+            >
+              Got it
+            </button>
+          </div>
+        </aside>
+      )}
 
       {view === 'notes' && activeNote && (
         <main className="notes-stage" aria-label="Markdown notes">

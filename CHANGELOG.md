@@ -19,6 +19,7 @@ Mostly about one thing: your notes stay yours, on every device.
 
 ### Changed
 
+- On first launch Puncta explains Chrome Sync and lets you keep notes on this device. Nothing syncs until you answer.
 - Bookmarks update as soon as they change in Chrome.
 - Importing Markdown, restoring a backup and clearing the Chrome bar ask before replacing or moving things.
 - Settings explain why syncing is paused.
