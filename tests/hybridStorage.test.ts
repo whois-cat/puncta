@@ -506,4 +506,100 @@ describe('sync integrity regressions', () => {
     expect(sync.remove).toHaveBeenCalledWith(expect.arrayContaining(['note_today_1']));
     expect(sync.keys()).not.toContain('note_today_1');
   });
+
+  describe('cloud notes that are still arriving', () => {
+    const withDarkTheme = (state: PunctaState): PunctaState => ({
+      ...state,
+      meta: {
+        ...state.meta,
+        settings: { ...state.meta.settings, theme: 'dark', syncPending: false },
+      },
+    });
+
+    it.each([0, 1])(
+      'a new device never replaces them with starter or empty text (%i sheets complete)',
+      async (completeCount) => {
+        const real = userState('real', Date.now() - 5 * HOUR);
+        const cloud = flat(real);
+        const missing = real.meta.notes.slice(completeCount).map((n) => n.id);
+        const partial = { ...cloud };
+        for (const id of missing) delete partial[`note_${id}_0`];
+        sync.replace(partial);
+
+        let tab = await openTab();
+        for (let i = 0; i < 3; i += 1) {
+          tab.manager.scheduleSave(withDarkTheme(tab.state));
+          await vi.advanceTimersByTimeAsync(HOUR);
+          tab = await openTab();
+        }
+
+        for (const id of missing) {
+          expect(sync.note(id)).toBeUndefined();
+          expect(sync.meta().notes.find((n) => n.id === id)?.updatedAt).toBe(
+            real.meta.notes[0].updatedAt
+          );
+        }
+
+        sync.replace({ ...(await sync.get()), ...Object.fromEntries(
+          missing.map((id) => [`note_${id}_0`, cloud[`note_${id}_0`]])
+        ) });
+        await settle();
+        const reopened = await openTab();
+        for (const note of real.meta.notes) {
+          expect(reopened.state.contents[note.id]).toBe(`real ${note.id}`);
+        }
+      }
+    );
+
+    it('waits from the moment the gap is first seen, across tabs, not from the edit time', async () => {
+      const base = userState('old', Date.now() - 10 * HOUR);
+      local.replace(flat(base));
+      sync.replace(flat(base));
+      const tab = await openTab();
+
+      // Edited two hours ago elsewhere; only the metadata has reached this device
+      const editedAt = Date.now() - 2 * HOUR;
+      const meta = structuredClone(base.meta);
+      meta.updatedAt = editedAt;
+      meta.notes[0].updatedAt = editedAt;
+      sync.replace({ ...(await sync.get()), meta_v1: meta });
+
+      const cloudRevision = () => sync.meta().notes.find((n) => n.id === 'today')?.updatedAt;
+      tab.manager.scheduleSave(edit(tab.state, 'ideas', 'another sheet'));
+      await settle();
+      expect(sync.note('ideas')).toBe('another sheet');
+      expect(cloudRevision()).toBe(editedAt);
+
+      // A tab opened after the wait continues the same countdown and repairs the note
+      await vi.advanceTimersByTimeAsync(65_000);
+      await openTab();
+      await settle();
+      expect(cloudRevision()).toBe(base.meta.notes[0].updatedAt);
+      expect(sync.note('today')).toBe('old today');
+    });
+  });
+
+  it('turning Daily on elsewhere does not clear tasks checked here the same day', () => {
+    const base = userState('n', Date.now() - 48 * HOUR);
+    base.meta.notes[0].dailyReset = false;
+    base.meta.notes[0].lastResetDate = '2026-12-20';
+
+    const enabled = structuredClone(base);
+    enabled.meta.notes[0].dailyReset = true;
+    enabled.meta.notes[0].lastResetDate = '2026-12-24';
+    enabled.meta.notes[0].titleUpdatedAt = Date.now() - HOUR;
+
+    const checked = structuredClone(base);
+    checked.meta.notes[0].updatedAt = Date.now() - 2 * HOUR;
+    checked.contents.today = '- [x] done today';
+
+    for (const merged of [
+      mergeRemoteState(enabled, checked, false),
+      mergeRemoteState(checked, enabled, false),
+    ]) {
+      expect(merged.meta.notes[0].dailyReset).toBe(true);
+      expect(merged.meta.notes[0].lastResetDate).toBe('2026-12-24');
+      expect(merged.contents.today).toBe('- [x] done today');
+    }
+  });
 });

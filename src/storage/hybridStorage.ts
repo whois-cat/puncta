@@ -46,7 +46,7 @@ const SYNC_MAX_ITEMS = 512;
 const MAX_IMPORTED_NOTES = 50;
 const MAX_TOMBSTONES = 50;
 const INCOMPLETE_CHUNK_GRACE_MS = 60_000;
-const REAL_EPOCH_THRESHOLD_MS = 1_000_000_000_000;
+const INCOMPLETE_SEEN_STORAGE_KEY = 'puncta_sync_incomplete_v1';
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_THEMES = new Set<ThemeMode>(['light', 'dark', 'system']);
@@ -599,7 +599,13 @@ export function mergeStatesPerNote(
         ...contentNote,
         title: metaNote.title,
         dailyReset: metaNote.dailyReset,
-        lastResetDate: contentNote.lastResetDate,
+        // Daily was just turned on elsewhere: its start date applies, or today's checks would be cleared
+        lastResetDate:
+          metaNote.dailyReset &&
+          !contentNote.dailyReset &&
+          metaNote.lastResetDate > contentNote.lastResetDate
+            ? metaNote.lastResetDate
+            : contentNote.lastResetDate,
         ...(metaNote.titleUpdatedAt !== undefined ? { titleUpdatedAt: metaNote.titleUpdatedAt } : {}),
       };
       const chosenContent = useLocalContent
@@ -971,6 +977,13 @@ export class HybridStorageManager {
       return state;
     }
 
+    const seen = localRaw[INCOMPLETE_SEEN_STORAGE_KEY];
+    if (isPlainObject(seen)) {
+      for (const [key, at] of Object.entries(seen)) {
+        if (typeof at === 'number' && Number.isFinite(at)) this.incompleteFirstSeen.set(key, at);
+      }
+    }
+
     const syncRaw = await chrome.storage.sync.get(null).catch(() => ({} as Record<string, unknown>));
     const syncState = hydrateFromFlatStorage(syncRaw);
 
@@ -984,7 +997,11 @@ export class HybridStorageManager {
       chosen = mergeRemoteState(localState, syncState, this.syncOverflow);
       shouldPersistLocal = this.bringsChanges(localState, chosen);
     } else if (syncState) {
-      chosen = withDeviceSettings(syncState);
+      // Sheets whose text has not arrived stay out until it does, rather than showing up empty
+      const arrived = syncState.meta.notes.filter((n) =>
+        Object.prototype.hasOwnProperty.call(syncState.contents, n.id)
+      );
+      chosen = withDeviceSettings({ ...syncState, meta: { ...syncState.meta, notes: arrived } });
       shouldPersistLocal = true;
     } else if (localState) {
       chosen = localState;
@@ -1318,50 +1335,9 @@ export class HybridStorageManager {
       }
       const remoteResult = hydrateFromFlatStorageDetailed(existing);
       const remote = remoteResult?.state ?? null;
-      const now = Date.now();
+      const protectedNoteIds = await this.findArrivingNotes(state, remoteResult);
 
-      // Determine which incomplete cloud notes are still freshly arriving (< 60s) vs abandoned/corrupt.
-      // Only freshly arriving notes newer than local are protected from being overwritten;
-      // permanently broken notes heal automatically once the grace window passes, and other healthy sheets sync normally.
-      const protectedNoteIds = new Set<string>();
-      if (remoteResult && remoteResult.incompleteNoteIds.size > 0) {
-        for (const noteId of remoteResult.incompleteNoteIds) {
-          const rNote = remoteResult.metaNotesById.get(noteId);
-          if (!rNote || rNote.updatedAt === 0) continue;
-          const delAt = state.meta.deletedNotes?.[noteId];
-          if (delAt !== undefined && delAt >= rNote.updatedAt) continue;
-          const lNote = state.meta.notes.find((n) => n.id === noteId);
-          // If local already has a strictly newer revision, local supersedes the incomplete remote revision
-          if (lNote && lNote.updatedAt > rNote.updatedAt) continue;
-
-          if (
-            rNote.updatedAt >= REAL_EPOCH_THRESHOLD_MS &&
-            now - rNote.updatedAt >= INCOMPLETE_CHUNK_GRACE_MS
-          ) {
-            // Already older than grace window on disk (e.g. corrupt from an earlier session): allow healing
-            continue;
-          }
-
-          const seenKey = `${noteId}:${rNote.updatedAt}`;
-          let firstSeen = this.incompleteFirstSeen.get(seenKey);
-          if (firstSeen === undefined) {
-            firstSeen = now;
-            this.incompleteFirstSeen.set(seenKey, firstSeen);
-          }
-          if (now - firstSeen < INCOMPLETE_CHUNK_GRACE_MS) {
-            protectedNoteIds.add(noteId);
-          }
-        }
-      }
-      // Prune entries for notes that are no longer incomplete
-      for (const seenKey of Array.from(this.incompleteFirstSeen.keys())) {
-        const noteId = seenKey.slice(0, seenKey.lastIndexOf(':'));
-        if (!remoteResult?.incompleteNoteIds.has(noteId)) {
-          this.incompleteFirstSeen.delete(seenKey);
-        }
-      }
-
-      if (!remote && state.meta.notes.every((n) => n.updatedAt === 0)) {
+      if (!remoteResult?.hasCompleteNotes && state.meta.notes.every((n) => n.updatedAt === 0)) {
         // Only starter content so far: the real notes may simply not have arrived yet
         this.emitStatus({
           state: 'synced',
@@ -1531,6 +1507,52 @@ export class HybridStorageManager {
         });
       }
     });
+  }
+
+  /**
+   * Finds incomplete cloud notes that must not be overwritten yet. A note this device has no
+   * text of its own for stays protected until it arrives. Otherwise an older local copy may
+   * repair it once the gap has lasted INCOMPLETE_CHUNK_GRACE_MS. The countdown starts when this
+   * device first sees the gap and is stored, since tabs are short-lived.
+   */
+  private async findArrivingNotes(
+    state: PunctaState,
+    remote: HydratedStorageResult | null
+  ): Promise<Set<string>> {
+    const arriving = new Set<string>();
+    const now = Date.now();
+    const seen = new Map<string, number>();
+
+    for (const noteId of remote?.incompleteNoteIds ?? []) {
+      const remoteNote = remote?.metaNotesById.get(noteId);
+      if (!remoteNote || remoteNote.updatedAt === 0) continue;
+      if ((state.meta.deletedNotes?.[noteId] ?? 0) >= remoteNote.updatedAt) continue;
+
+      const localNote = state.meta.notes.find((n) => n.id === noteId);
+      if (localNote && localNote.updatedAt > remoteNote.updatedAt) continue;
+      if (!localNote || localNote.updatedAt === 0 || !state.contents[noteId]) {
+        arriving.add(noteId);
+        continue;
+      }
+
+      const seenKey = `${noteId}:${remoteNote.updatedAt}`;
+      const firstSeen = Math.min(this.incompleteFirstSeen.get(seenKey) ?? now, now);
+      seen.set(seenKey, firstSeen);
+      if (now - firstSeen < INCOMPLETE_CHUNK_GRACE_MS) arriving.add(noteId);
+    }
+
+    const changed =
+      seen.size !== this.incompleteFirstSeen.size ||
+      Array.from(seen).some(([key, at]) => this.incompleteFirstSeen.get(key) !== at);
+    this.incompleteFirstSeen = seen;
+    if (changed) {
+      await this.enqueueLocalWrite(() =>
+        seen.size > 0
+          ? chrome.storage.local.set({ [INCOMPLETE_SEEN_STORAGE_KEY]: Object.fromEntries(seen) })
+          : chrome.storage.local.remove(INCOMPLETE_SEEN_STORAGE_KEY)
+      ).catch(() => {});
+    }
+    return arriving;
   }
 
   private collectStaleKeys(
