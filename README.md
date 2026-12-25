@@ -2,7 +2,7 @@
   <img src="public/icons/icon128.png" width="76" height="76" alt="Puncta icon" />
   <h1>puncta</h1>
   <p><strong>close the 47 mental tabs.</strong><br/>
-  a quiet new tab for loud brains. i have adhd and built it for my own impulses first.</p>
+  a quiet new tab for loud brains. I have ADHD and built it for my own impulses first.</p>
 
   <p>
     <a href="https://github.com/whois-cat/puncta/actions/workflows/ci.yml"><img src="https://github.com/whois-cat/puncta/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
@@ -33,23 +33,23 @@
 
 you open a new tab to do one thing. three seconds later you're reading about octopuses.
 
-i have adhd, and the new tab is where my impulses win. so i put something calm there: a spot to drop the thought, a timer, and nothing to scroll.
+I have ADHD, and the new tab is where my impulses win. so I put something calm there: a spot to drop the thought, a timer, and nothing to scroll.
 
 it won't fix your brain. it just makes the way back shorter.
 
 ## what you get
 
-**brain dump, zero steps.** open a tab, type, close it. saved. no "where do i put this", no save button.
+**brain dump, zero steps.** open a tab, type, close it. saved. no "where do I put this", no save button.
 
-**routines that don't shame you.** mark a sheet as `Daily` and its checkboxes clear themselves overnight. missed a day? nothing turns red, nothing says "overdue". it's just a fresh list.
+**routines that don't shame you.** mark a sheet as `daily` and its checkboxes clear themselves overnight. missed a day? nothing turns red, nothing says "overdue". it's just a fresh list.
 
 **a panic button for clutter.** `⌘.` and everything's gone except a timer and your dots. close the tab, the timer keeps going.
 
 **dots, not streaks.** every finished task is a yellow dot, and a year of them fits on one screen. skip a week and you lose nothing. the old dots stay.
 
-**bookmarks you'll actually find again.** search, pin, group and tidy what you already have in Chrome. optional, off until you allow it.
+**bookmarks you'll actually find again.** search, pin, group and tidy what you already have in chrome. optional, off until you allow it.
 
-**notes you can take with you.** export to Obsidian or any folder as plain `.md`. if you edited a file there yourself, puncta won't touch it and saves a copy next to it.
+**notes you can take with you.** export to obsidian or any folder as plain `.md`. if you edited a file there yourself, puncta won't touch it and saves a copy next to it.
 
 <div align="center">
   <img src="docs/media/demo-adhd-focus.gif" alt="a stray thought goes to the inbox, then a focus session starts" width="880" />
@@ -63,10 +63,10 @@ it won't fix your brain. it just makes the way back shorter.
 
 | the impulse | the sheet |
 | --- | --- |
-| "i'll do all 14 things today" | `Today`. one to three tasks. that's it. |
-| "wait, did i take my meds?" | `Routine`. same list every day, clears itself. |
-| "omg i need to google that right now" | `Inbox`. write it down, go back, sort it later. |
-| "new side project!!!" | `Ideas`. it'll still be there tomorrow. |
+| "I'll do all 14 things today" | `today`. one to three tasks. that's it. |
+| "wait, did I take my meds?" | `routine`. same list every day, clears itself. |
+| "omg I need to google that right now" | `inbox`. write it down, go back, sort it later. |
+| "new side project!!!" | `ideas`. it'll still be there tomorrow. |
 
 these four are there from the start. rename them, delete them, add your own. seven sheets max, on purpose: an eighth one is just procrastination.
 
@@ -84,12 +84,12 @@ these four are there from the start. rename them, delete them, add your own. sev
 ## install
 
 1. grab the `.zip` from the [latest release](https://github.com/whois-cat/puncta/releases/latest) and unpack it somewhere you won't delete by accident.
-2. open `chrome://extensions` and turn on **Developer mode**.
-3. click **Load unpacked** and pick the folder.
+2. open `chrome://extensions` and turn on **developer mode**.
+3. click **load unpacked** and pick the folder.
 
-needs Chrome 116 or newer.
+needs chrome 116 or newer.
 
-**updating:** save a backup in Settings → Data, put the new files into the same folder, then hit reload in `chrome://extensions`. keep the folder where it is: Chrome treats a moved one as a new extension, with empty notes.
+**updating:** save a backup in settings → data, put the new files into the same folder, then hit reload in `chrome://extensions`. keep the folder where it is: chrome treats a moved one as a new extension, with empty notes.
 
 <details>
 <summary>build it yourself</summary>
@@ -121,15 +121,15 @@ forgot to switch your keyboard language? the combos still work.
 
 ## where your data lives
 
-in your browser. puncta has no server, no account, no ads and no tracking. i can't see your notes, and i'd like to keep it that way.
+in your browser. puncta has no server, no account, no ads and no tracking. I can't see your notes, and I'd like to keep it that way.
 
-want them on your other devices? Chrome Sync can carry them through your Google account. puncta asks on first launch and sends nothing until you answer. changed your mind? turn on **Local-only mode** in Settings → Data.
+want them on your other devices? chrome sync can carry them through your google account. puncta asks on first launch and sends nothing until you answer. changed your mind? turn on **local-only mode** in settings → data.
 
 | permission | when | why |
 | --- | --- | --- |
 | `storage` | always | saves notes, settings and stats |
 | `alarms` | always | ends the timer on time, even with the tab closed |
-| `bookmarks`, `favicon` | if you allow bookmarks | shows and edits your bookmarks, with icons from Chrome's own cache |
+| `bookmarks`, `favicon` | if you allow bookmarks | shows and edits your bookmarks, with icons from chrome's own cache |
 | `notifications` | if you turn on alerts | tells you the timer is done |
 
 the long version: [privacy policy](PRIVACY.md).
@@ -138,7 +138,7 @@ the long version: [privacy policy](PRIVACY.md).
 
 better to know now than after an hour of setting it up:
 
-- **desktop Chrome only.** no phone app.
+- **desktop chrome only.** no phone app.
 - **no reminders or due dates.** the only thing that pings you is the timer, and only if you ask it to.
 - **no teamwork.** it's your head, not a shared doc.
 - **one sheet, two devices, both offline?** the later edit wins. there's no line-by-line merge.
@@ -150,12 +150,12 @@ small codebase, strict TypeScript. at runtime it's just React and the TipTap edi
 
 ```mermaid
 flowchart LR
-  UI["New tab UI"] --> Storage["Storage manager"]
-  UI --> BM["Chrome bookmarks"]
-  UI --> Pomo["Pomodoro + service worker"]
+  UI["new tab UI"] --> Storage["storage manager"]
+  UI --> BM["chrome bookmarks"]
+  UI --> Pomo["pomodoro + service worker"]
   Storage --> Local["storage.local<br/>source of truth"]
   Storage -. "optional" .-> Sync["storage.sync"]
-  UI -. "on click" .-> Vault["Obsidian / any folder"]
+  UI -. "on click" .-> Vault["obsidian / any folder"]
 ```
 
 if you like reading code:
