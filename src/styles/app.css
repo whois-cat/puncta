@@ -826,7 +826,12 @@ input[type='search']::-webkit-search-cancel-button {
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 
-.note-tab-add:hover {
+.note-tab-add:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.note-tab-add:hover:not(:disabled) {
   background: var(--surface-hover);
   color: var(--text);
 }

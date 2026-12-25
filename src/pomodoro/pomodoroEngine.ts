@@ -349,11 +349,6 @@ export async function requestNotificationsPermissionDetailed(): Promise<Notifica
   return { granted: false, denied: false, error: 'Notifications API unavailable' };
 }
 
-export async function requestNotificationsPermission(): Promise<boolean> {
-  const res = await requestNotificationsPermissionDetailed();
-  return res.granted;
-}
-
 export async function firePomodoroNotification(
   modeFinished: PomodoroMode,
   nextMinutes: number,

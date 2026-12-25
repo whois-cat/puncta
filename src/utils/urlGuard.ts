@@ -53,7 +53,7 @@ export function escapeMarkdownLabel(raw: string): string {
   return raw
     .replace(/[\r\n\t]+/g, ' ')
     .replace(/\\/g, '\\\\')
-    .replace(/([[\]()])/g, '\\$1')
+    .replace(/([[\]()*`~])/g, '\\$1')
     .trim();
 }
 

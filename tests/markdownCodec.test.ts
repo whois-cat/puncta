@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { JSONContent } from '@tiptap/core';
 import {
   appendBookmarkTaskToMarkdown,
   clearCompletedTasks,
@@ -210,5 +211,112 @@ describe('markdownCodec', () => {
     const listDoc = markdownToTiptap(deepList);
     expect(listDoc.type).toBe('doc');
     expect(JSON.stringify(listDoc)).toContain('Item 119');
+  });
+
+  const paragraph = (...content: JSONContent[]): JSONContent => ({ type: 'paragraph', content });
+  const doc = (...content: JSONContent[]): JSONContent => ({ type: 'doc', content });
+  const text = (value: string, ...marks: string[]): JSONContent =>
+    marks.length > 0
+      ? { type: 'text', text: value, marks: marks.map((type) => ({ type })) }
+      : { type: 'text', text: value };
+  const roundTrip = (source: JSONContent) => markdownToTiptap(tiptapToMarkdown(source));
+
+  it.each([
+    'C:\\Users\\new',
+    '\\\\server\\share\\',
+    '2*3*4 = 24',
+    'array[0] and [label](not a link)',
+    '`tick` ``two``',
+    '~~not struck~~ ~ and ~~',
+    'snake_case_name',
+    '# not a heading',
+    '- not a list',
+    '1. not a list',
+    '> not a quote',
+    '---',
+    '```',
+    '</details>',
+  ])('keeps typed text literally: %s', (value) => {
+    const source = doc(paragraph(text(value)));
+    expect(roundTrip(source)).toEqual(source);
+  });
+
+  it('reads backslashes saved by earlier versions without losing them', () => {
+    expect(markdownToTiptap('C:\\Users\\new')).toEqual(doc(paragraph(text('C:\\Users\\new'))));
+  });
+
+  it('round-trips random mixes of marks and punctuation', () => {
+    const alphabet = ['a', 'b ', '*', '**', '`', '~', '~~', '[', ']', '(', ')', '\\', '_', '#', 'ж', '🟡'];
+    const markSets = [[], ['bold'], ['italic'], ['bold', 'italic'], ['strike'], ['bold', 'italic', 'strike'], ['code']];
+    let seed = 7;
+    const random = (max: number) => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return Math.floor((seed / 2147483648) * max);
+    };
+    const flatten = (node?: JSONContent) => {
+      const runs: Array<[string, string]> = [];
+      for (const child of node?.content ?? []) {
+        const marks = (child.marks ?? []).map((m) => m.type).sort().join('+');
+        const last = runs[runs.length - 1];
+        if (last && last[1] === marks) last[0] += child.text;
+        else runs.push([child.text ?? '', marks]);
+      }
+      return runs;
+    };
+
+    for (let n = 0; n < 3000; n += 1) {
+      const nodes = Array.from({ length: 1 + random(4) }, (_, idx) => {
+        const value = Array.from({ length: 1 + random(5) }, () => alphabet[random(alphabet.length)]);
+        // Neighbouring nodes always differ in marks in a real document
+        return text(`x${value.join('')}x`, ...markSets[(random(3) + idx * 3) % markSets.length]);
+      });
+      const source = doc(paragraph(...nodes));
+      const result = roundTrip(source);
+      expect(flatten(result.content?.[0]), tiptapToMarkdown(source)).toEqual(
+        flatten(source.content?.[0])
+      );
+    }
+  });
+
+  it('keeps marks inside links and nested emphasis', () => {
+    const bold = markdownToTiptap('[**site**](https://a.com/)').content?.[0].content?.[0];
+    expect(bold?.text).toBe('site');
+    expect(bold?.marks?.map((m) => m.type).sort()).toEqual(['bold', 'link']);
+    expect(markdownToTiptap('***hey***')).toEqual(doc(paragraph(text('hey', 'bold', 'italic'))));
+  });
+
+  it('preserves code blocks with blank lines, nested fences, and inside lists', () => {
+    const code = (value: string): JSONContent => ({
+      type: 'codeBlock',
+      attrs: {},
+      content: [text(value)],
+    });
+    const source = doc(
+      code('a\n\n\n\nb'),
+      code('```js\n- [x] sample\n```'),
+      {
+        type: 'bulletList',
+        content: [{ type: 'listItem', content: [paragraph(text('x')), code('a\n\n  b')] }],
+      }
+    );
+    expect(roundTrip(source)).toEqual(source);
+    expect(countCompletedTasks(tiptapToMarkdown(source))).toBe(0);
+  });
+
+  it('never loses or moves open subtasks when clearing completed tasks', () => {
+    const input = [
+      '- [ ] A',
+      '- [x] Parent',
+      '  - [ ] still open',
+      '  - [x] done child',
+      '- [x] Finished',
+      '  - [x] also done',
+      '  a note under it',
+      '- [ ] B',
+    ].join('\n');
+    expect(clearCompletedTasks(input)).toEqual({
+      markdown: '- [ ] A\n- [x] Parent\n  - [ ] still open\n- [ ] B',
+      removedCount: 3,
+    });
   });
 });

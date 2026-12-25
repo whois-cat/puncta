@@ -54,11 +54,9 @@ export interface AppSettings {
   pinnedGroupsLayout?: PinnedGroupsStyle;
   pinnedRailSide?: PinnedRailSide;
   pinnedGroups?: BookmarkGroup[];
-  hiddenFolderIds: string[];
   hideQuickSitesSection?: boolean;
   showBookmarkToTaskAction?: boolean;
   localOnly?: boolean;
-  activeNoteId: string;
 }
 
 export type PunctaSettings = AppSettings;
@@ -72,6 +70,10 @@ export interface MetaRecord {
   version: 1;
   notes: NoteMeta[];
   settings: AppSettings;
+  /** When settings last changed, tracked apart from note edits */
+  settingsUpdatedAt?: number;
+  /** Tombstones: noteId -> deletion time, so a deletion is never confused with a missing note */
+  deletedNotes?: Record<string, number>;
   updatedAt: number;
   writerId: string;
 }

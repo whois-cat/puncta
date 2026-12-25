@@ -176,4 +176,32 @@ describe('chromeBookmarks Chrome 134+ dual-root support', () => {
     expect(ws.quickSites.map((s) => s.title)).toEqual(['User Link']);
     expect(ws.folders).toEqual([]);
   });
+
+  it('counts links it does not show, so a folder of bookmarklets never looks empty', () => {
+    const link = (id: string, url: string) => makeNode({ id, title: id, url });
+    const tree = [
+      makeNode({
+        id: '0',
+        title: '',
+        children: [
+          makeNode({
+            id: '1',
+            title: 'Bar',
+            folderType: 'bookmarks-bar',
+            children: [
+              makeNode({
+                id: '9',
+                title: 'Tools',
+                children: [
+                  link('10', 'javascript:alert(1)'),
+                  makeNode({ id: '11', title: 'Sub', children: [link('12', 'file:///a.pdf')] }),
+                ],
+              }),
+            ],
+          }),
+        ],
+      }),
+    ];
+    expect(extractBookmarkWorkspace(tree).folders[0].hiddenLinkCount).toBe(2);
+  });
 });

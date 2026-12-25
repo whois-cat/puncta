@@ -69,60 +69,78 @@ function dedentLines(lines: string[]): string[] {
 // Markdown -> TipTap JSONContent (strict node whitelist, zero raw HTML XSS)
 // ---------------------------------------------------------------------------
 
-function parseInlineMarks(text: string): JSONContent[] {
+type InlineMark = { type: string; attrs?: Record<string, unknown> };
+
+const ESCAPABLE_RE = /[!-/:-@[-`{-~]/;
+
+/** Finds the next unescaped occurrence of a delimiter. */
+function findUnescaped(text: string, token: string, from: number): number {
+  for (let i = from; i < text.length; i += 1) {
+    if (text[i] === '\\') {
+      i += 1;
+      continue;
+    }
+    if (text.startsWith(token, i)) return i;
+  }
+  return -1;
+}
+
+const EMPHASIS_DELIMITERS: ReadonlyArray<{ token: string; types: string[] }> = [
+  { token: '***', types: ['bold', 'italic'] },
+  { token: '**', types: ['bold'] },
+  { token: '~~', types: ['strike'] },
+  { token: '*', types: ['italic'] },
+];
+
+function parseInlineMarks(text: string, marks: InlineMark[] = []): JSONContent[] {
   if (!text) return [];
   const nodes: JSONContent[] = [];
   let i = 0;
 
-  const pushText = (str: string, marks?: Array<{ type: string; attrs?: Record<string, unknown> }>) => {
+  const pushText = (str: string, nodeMarks: InlineMark[]) => {
     if (!str) return;
-    if (marks && marks.length > 0) {
-      nodes.push({ type: 'text', text: str, marks });
-    } else {
-      nodes.push({ type: 'text', text: str });
-    }
+    nodes.push(
+      nodeMarks.length > 0
+        ? { type: 'text', text: str, marks: nodeMarks }
+        : { type: 'text', text: str }
+    );
   };
 
   let plainBuf = '';
   const flushPlain = () => {
-    if (plainBuf) {
-      pushText(plainBuf);
-      plainBuf = '';
-    }
+    pushText(plainBuf, marks);
+    plainBuf = '';
   };
 
   while (i < text.length) {
-    // Escaped character
-    if (text[i] === '\\' && i + 1 < text.length) {
+    // Only punctuation can be escaped, so "C:\Users" keeps its backslash
+    if (text[i] === '\\' && i + 1 < text.length && ESCAPABLE_RE.test(text[i + 1])) {
       plainBuf += text[i + 1];
       i += 2;
       continue;
     }
 
-    // Inline code: `code`
+    // Inline code: `code` or ``co`de`` (closing run must match the opening run)
     if (text[i] === '`') {
-      const end = text.indexOf('`', i + 1);
-      if (end > i + 1) {
+      const run = /^`+/.exec(text.slice(i))![0];
+      const closing = new RegExp(`(?<!\`)${run}(?!\`)`).exec(text.slice(i + run.length));
+      if (closing && closing.index > 0) {
+        let code = text.slice(i + run.length, i + run.length + closing.index);
+        if (/^ .* $/.test(code) && code.trim()) code = code.slice(1, -1);
         flushPlain();
-        pushText(text.slice(i + 1, end), [{ type: 'code' }]);
-        i = end + 1;
+        // The editor's code mark excludes all others; a link is worth more than code styling
+        pushText(code, marks.some((m) => m.type === 'link') ? marks : [{ type: 'code' }]);
+        i += run.length * 2 + closing.index;
         continue;
       }
+      plainBuf += run;
+      i += run.length;
+      continue;
     }
 
     // Link: [label](url)
     if (text[i] === '[') {
-      let closeBracket = -1;
-      for (let j = i + 1; j < text.length; j += 1) {
-        if (text[j] === '\\') {
-          j += 1;
-          continue;
-        }
-        if (text[j] === ']') {
-          closeBracket = j;
-          break;
-        }
-      }
+      const closeBracket = findUnescaped(text, ']', i + 1);
       if (closeBracket !== -1 && text[closeBracket + 1] === '(') {
         let closeParen = -1;
         let parenDepth = 1;
@@ -137,26 +155,25 @@ function parseInlineMarks(text: string): JSONContent[] {
           }
         }
         if (closeParen !== -1) {
-          const rawLabel = text.slice(i + 1, closeBracket).replace(/\\([[\]()\\])/g, '$1');
-          const rawUrl = text.slice(closeBracket + 2, closeParen).trim();
-          const safe = sanitizeUrl(rawUrl);
+          const rawLabel = text.slice(i + 1, closeBracket);
+          const safe = sanitizeUrl(text.slice(closeBracket + 2, closeParen).trim());
           if (rawLabel) {
             flushPlain();
-            if (safe) {
-              pushText(rawLabel, [
-                {
-                  type: 'link',
-                  attrs: {
-                    href: safe,
-                    target: '_blank',
-                    rel: 'noopener noreferrer nofollow',
+            // Unsafe URL schemes (e.g. javascript:, data:) degrade to inert plain text
+            const linkMarks: InlineMark[] = safe
+              ? [
+                  ...marks.filter((m) => m.type !== 'link'),
+                  {
+                    type: 'link',
+                    attrs: {
+                      href: safe,
+                      target: '_blank',
+                      rel: 'noopener noreferrer nofollow',
+                    },
                   },
-                },
-              ]);
-            } else {
-              // Degrade unsafe URL schemes (e.g. javascript:, data:) to inert plain text
-              pushText(rawLabel);
-            }
+                ]
+              : marks;
+            nodes.push(...parseInlineMarks(rawLabel, linkMarks));
             i = closeParen + 1;
             continue;
           }
@@ -164,37 +181,21 @@ function parseInlineMarks(text: string): JSONContent[] {
       }
     }
 
-    // Bold: **text**
-    if (text.startsWith('**', i)) {
-      const end = text.indexOf('**', i + 2);
-      if (end > i + 2) {
-        flushPlain();
-        pushText(text.slice(i + 2, end), [{ type: 'bold' }]);
-        i = end + 2;
-        continue;
-      }
-    }
-
-    // Strikethrough: ~~text~~
-    if (text.startsWith('~~', i)) {
-      const end = text.indexOf('~~', i + 2);
-      if (end > i + 2) {
-        flushPlain();
-        pushText(text.slice(i + 2, end), [{ type: 'strike' }]);
-        i = end + 2;
-        continue;
-      }
-    }
-
-    // Italic: *text*
-    if (text[i] === '*' && text[i + 1] !== '*') {
-      const end = text.indexOf('*', i + 1);
-      if (end > i + 1) {
-        flushPlain();
-        pushText(text.slice(i + 1, end), [{ type: 'italic' }]);
-        i = end + 1;
-        continue;
-      }
+    // Emphasis: ***both***, **bold**, ~~strike~~, *italic*
+    const emphasis = EMPHASIS_DELIMITERS.find(({ token }) => {
+      if (!text.startsWith(token, i)) return false;
+      return findUnescaped(text, token, i + token.length) > i + token.length;
+    });
+    if (emphasis) {
+      const { token, types } = emphasis;
+      const end = findUnescaped(text, token, i + token.length);
+      const added = types
+        .filter((type) => !marks.some((m) => m.type === type))
+        .map((type) => ({ type }));
+      flushPlain();
+      nodes.push(...parseInlineMarks(text.slice(i + token.length, end), [...marks, ...added]));
+      i = end + token.length;
+      continue;
     }
 
     plainBuf += text[i];
@@ -211,6 +212,33 @@ function paragraphNode(text: string): JSONContent {
 }
 
 const MAX_DEPTH = 32;
+const FENCE_OPEN_RE = /^(`{3,})([a-zA-Z0-9_-]*)\s*$/;
+
+/** Returns a line-by-line predicate that is true for fence markers and everything between them. */
+function createFenceTracker(): (line: string) => boolean {
+  let openLength = 0;
+  return (line) => {
+    const fence = FENCE_OPEN_RE.exec(line.trim());
+    if (openLength === 0) {
+      if (!fence) return false;
+      openLength = fence[1].length;
+      return true;
+    }
+    if (fence && !fence[2] && fence[1].length >= openLength) openLength = 0;
+    return true;
+  };
+}
+
+/** Collects the indented lines that belong to a list item, including blank lines between them. */
+function collectChildLines(lines: string[], start: number): { childLines: string[]; next: number } {
+  let next = start;
+  for (let i = start; i < lines.length; i += 1) {
+    if (lines[i].trim() === '') continue;
+    if (getLeadingIndent(lines[i]) === 0) break;
+    next = i + 1;
+  }
+  return { childLines: lines.slice(start, next), next };
+}
 
 function parseBlockLines(lines: string[], depth: number = 0): JSONContent[] {
   if (depth >= MAX_DEPTH) {
@@ -231,16 +259,17 @@ function parseBlockLines(lines: string[], depth: number = 0): JSONContent[] {
     }
 
     // Fenced code block ```lang
-    const fenceMatch = /^```([a-zA-Z0-9_-]*)\s*$/.exec(trimmed);
+    const fenceMatch = FENCE_OPEN_RE.exec(trimmed);
     if (fenceMatch) {
-      const lang = fenceMatch[1] || null;
+      const lang = fenceMatch[2] || null;
+      const closingFence = new RegExp(`^\`{${fenceMatch[1].length},}\\s*$`);
       const codeLines: string[] = [];
       i += 1;
-      while (i < lines.length && !/^```\s*$/.test(lines[i].trim())) {
+      while (i < lines.length && !closingFence.test(lines[i].trim())) {
         codeLines.push(lines[i]);
         i += 1;
       }
-      if (i < lines.length) i += 1; // skip closing ```
+      if (i < lines.length) i += 1; // skip closing fence
       const codeText = codeLines.join('\n');
       blocks.push({
         type: 'codeBlock',
@@ -344,11 +373,8 @@ function parseBlockLines(lines: string[], depth: number = 0): JSONContent[] {
         const body = m?.[2] ?? '';
         i += 1;
 
-        const childLines: string[] = [];
-        while (i < lines.length && lines[i].trim() !== '' && getLeadingIndent(lines[i]) > 0) {
-          childLines.push(lines[i]);
-          i += 1;
-        }
+        const { childLines, next } = collectChildLines(lines, i);
+        i = next;
 
         const nestedBlocks =
           childLines.length > 0 ? parseBlockLines(dedentLines(childLines), depth + 1) : [];
@@ -369,11 +395,8 @@ function parseBlockLines(lines: string[], depth: number = 0): JSONContent[] {
         const body = lineMatchesBullet(lines[i]);
         i += 1;
 
-        const childLines: string[] = [];
-        while (i < lines.length && lines[i].trim() !== '' && getLeadingIndent(lines[i]) > 0) {
-          childLines.push(lines[i]);
-          i += 1;
-        }
+        const { childLines, next } = collectChildLines(lines, i);
+        i = next;
 
         const nestedBlocks =
           childLines.length > 0 ? parseBlockLines(dedentLines(childLines), depth + 1) : [];
@@ -393,11 +416,8 @@ function parseBlockLines(lines: string[], depth: number = 0): JSONContent[] {
         const body = lines[i].replace(/^\d+\.\s+/, '');
         i += 1;
 
-        const childLines: string[] = [];
-        while (i < lines.length && lines[i].trim() !== '' && getLeadingIndent(lines[i]) > 0) {
-          childLines.push(lines[i]);
-          i += 1;
-        }
+        const { childLines, next } = collectChildLines(lines, i);
+        i = next;
 
         const nestedBlocks =
           childLines.length > 0 ? parseBlockLines(dedentLines(childLines), depth + 1) : [];
@@ -436,6 +456,33 @@ export function markdownToTiptap(markdown: string): JSONContent {
 // TipTap JSONContent -> Clean Markdown
 // ---------------------------------------------------------------------------
 
+/** Escapes inline syntax. A backslash only needs it when it would otherwise escape something. */
+function escapeInlineText(text: string): string {
+  return text
+    .replace(/\\(?=[!-/:-@[-`{-~]|$)/g, '\\\\')
+    .replace(/[*`[\]]/g, '\\$&')
+    .replace(/~(?=~|$)|(?<=~)~/g, '\\~');
+}
+
+/** Keeps a paragraph line from being read back as a heading, list, quote, fence, or toggle. */
+function escapeBlockStart(line: string): string {
+  return line
+    .replace(/^[ \t]+/, (indent) => '\u00a0'.repeat(indent.length))
+    .replace(/^(\d+)(?=\.\s)/, '$1\\')
+    .replace(/^(?=#{1,3}\s|>|-\s|-$|---\s*$|___\s*$|<\/?details|<summary|<!--)/i, '\\');
+}
+
+function serializeParagraph(nodes?: JSONContent[]): string {
+  return serializeInline(nodes).split('\n').map(escapeBlockStart).join('\n');
+}
+
+function serializeInlineCode(text: string): string {
+  const longestRun = Math.max(0, ...(text.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longestRun + 1);
+  const pad = /^`|`$|^ .* $/.test(text) ? ' ' : '';
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
 function serializeInline(nodes?: JSONContent[]): string {
   if (!nodes || nodes.length === 0) return '';
   return nodes
@@ -452,8 +499,9 @@ function serializeInline(nodes?: JSONContent[]): string {
       const hasStrike = marks.some((m) => m.type === 'strike');
 
       if (hasCode) {
-        text = `\`${text.replace(/`/g, '\\`')}\``;
+        text = serializeInlineCode(text);
       } else {
+        text = escapeInlineText(text);
         if (hasBold) text = `**${text}**`;
         if (hasItalic) text = `*${text}*`;
         if (hasStrike) text = `~~${text}~~`;
@@ -462,8 +510,7 @@ function serializeInline(nodes?: JSONContent[]): string {
       if (linkMark && typeof linkMark.attrs?.href === 'string') {
         const safeHref = sanitizeUrl(linkMark.attrs.href);
         if (safeHref) {
-          const label = escapeMarkdownLabel(text);
-          text = `[${label}](${encodeUnbalancedParens(safeHref)})`;
+          text = `[${text}](${encodeUnbalancedParens(safeHref)})`;
         }
       }
 
@@ -488,7 +535,7 @@ function serializeListItem(prefix: string, children?: JSONContent[]): string {
   const lines: string[] = [];
 
   if (first.type === 'paragraph') {
-    const firstText = serializeInline(first.content);
+    const firstText = serializeParagraph(first.content);
     const firstLines = firstText.split('\n');
     lines.push(`${prefix}${firstLines[0] ?? ''}`.trimEnd());
     for (let idx = 1; idx < firstLines.length; idx += 1) {
@@ -525,7 +572,7 @@ function serializeBlocks(nodes?: JSONContent[]): string {
         break;
       }
       case 'paragraph': {
-        rendered.push(serializeInline(node.content));
+        rendered.push(serializeParagraph(node.content));
         break;
       }
       case 'horizontalRule': {
@@ -535,7 +582,9 @@ function serializeBlocks(nodes?: JSONContent[]): string {
       case 'codeBlock': {
         const lang = typeof node.attrs?.language === 'string' ? node.attrs.language : '';
         const text = (node.content ?? []).map((n) => n.text ?? '').join('');
-        rendered.push(`\`\`\`${lang}\n${text}\n\`\`\``);
+        const longestRun = Math.max(2, ...(text.match(/`{3,}/g) ?? []).map((run) => run.length));
+        const fence = '`'.repeat(longestRun + 1);
+        rendered.push(`${fence}${lang}\n${text}\n${fence}`);
         break;
       }
       case 'blockquote': {
@@ -576,7 +625,9 @@ function serializeBlocks(nodes?: JSONContent[]): string {
           .replace(/<\/summary>/gi, '&lt;/summary&gt;');
         const body = serializeBlocks(contentNode?.content);
         const openTag = isOpen ? '<details open>' : '<details>';
-        rendered.push(`${openTag}\n<summary>${summary}</summary>\n\n${body}\n</details>`);
+        rendered.push(
+          `${openTag}\n<summary>${summary}</summary>\n\n${body ? `${body}\n` : ''}</details>`
+        );
         break;
       }
       default:
@@ -584,7 +635,10 @@ function serializeBlocks(nodes?: JSONContent[]): string {
     }
   }
 
-  return rendered.join('\n\n').replace(/\n{3,}/g, '\n\n').trim();
+  return rendered
+    .filter((block) => block !== '')
+    .join('\n\n')
+    .trim();
 }
 
 export function tiptapToMarkdown(doc: JSONContent): string {
@@ -600,15 +654,12 @@ export function tiptapToMarkdown(doc: JSONContent): string {
  */
 export function resetCompletedTasks(markdown: string): { markdown: string; resetCount: number } {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-  let inCodeFence = false;
+  const inFence = createFenceTracker();
   let resetCount = 0;
 
   const updated = lines.map((line) => {
-    if (/^\s*```/.test(line)) {
-      inCodeFence = !inCodeFence;
-      return line;
-    }
-    if (!inCodeFence && /^(\s*[-*]\s+)\[[xX]\]/.test(line)) {
+    if (inFence(line)) return line;
+    if (/^(\s*[-*]\s+)\[[xX]\]/.test(line)) {
       resetCount += 1;
       return line.replace(/^(\s*[-*]\s+)\[[xX]\]/, '$1[ ]');
     }
@@ -618,52 +669,62 @@ export function resetCompletedTasks(markdown: string): { markdown: string; reset
   return { markdown: updated.join('\n'), resetCount };
 }
 
+const DONE_TASK_RE = /^\s*[-*]\s+\[[xX]\]/;
+const OPEN_TASK_RE = /^\s*[-*]\s+\[ \]/;
+
+function hasOpenTask(lines: string[]): boolean {
+  const inFence = createFenceTracker();
+  return lines.some((line) => !inFence(line) && OPEN_TASK_RE.test(line));
+}
+
 /**
  * Counts completed Markdown checkboxes (- [x]) outside fenced code blocks.
  */
 export function countCompletedTasks(markdown: string): number {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-  let inCodeFence = false;
+  const inFence = createFenceTracker();
   let count = 0;
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      inCodeFence = !inCodeFence;
-      continue;
-    }
-    if (!inCodeFence && /^\s*[-*]\s+\[[xX]\]/.test(line)) {
-      count += 1;
-    }
+    if (!inFence(line) && DONE_TASK_RE.test(line)) count += 1;
   }
   return count;
 }
 
 /**
- * Removes completed Markdown task lines (- [x]) outside fenced code blocks,
- * keeping sheets tidy while preserving completed counts in stats_v1.
+ * Removes completed tasks together with their nested content. A completed task that still has
+ * open subtasks stays, so unfinished work never disappears or moves under another task.
  */
 export function clearCompletedTasks(markdown: string): { markdown: string; removedCount: number } {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n');
-  let inCodeFence = false;
-  let removedCount = 0;
+  const inFence = createFenceTracker();
   const kept: string[] = [];
+  let removedCount = 0;
 
-  for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      inCodeFence = !inCodeFence;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (inFence(line) || !DONE_TASK_RE.test(line)) {
       kept.push(line);
       continue;
     }
-    if (!inCodeFence && /^\s*[-*]\s+\[[xX]\]/.test(line)) {
-      removedCount += 1;
+
+    const indent = getLeadingIndent(line);
+    let end = i + 1;
+    for (let j = end; j < lines.length; j += 1) {
+      if (lines[j].trim() === '') continue;
+      if (getLeadingIndent(lines[j]) <= indent) break;
+      end = j + 1;
+    }
+
+    const nested = lines.slice(i + 1, end);
+    if (hasOpenTask(nested)) {
+      kept.push(line);
       continue;
     }
-    kept.push(line);
+    removedCount += 1 + countCompletedTasks(nested.join('\n'));
+    i = end - 1;
   }
 
-  return {
-    markdown: kept.join('\n').replace(/\n{3,}/g, '\n\n').trim(),
-    removedCount,
-  };
+  return { markdown: kept.join('\n').trim(), removedCount };
 }
 
 /**
@@ -723,18 +784,10 @@ export function parseAllSheetsBundle(markdown: string): ParsedSheetEntry[] {
   const entries: ParsedSheetEntry[] = [];
   let currentTitle: string | null = null;
   let currentLines: string[] = [];
-  let inCodeFence = false;
+  const inFence = createFenceTracker();
 
   for (const line of lines) {
-    if (/^\s*```/.test(line)) {
-      inCodeFence = !inCodeFence;
-      if (currentTitle !== null) {
-        currentLines.push(line);
-      }
-      continue;
-    }
-
-    if (!inCodeFence) {
+    if (!inFence(line)) {
       const match = SHEET_MARKER_RE.exec(line);
       if (match) {
         if (currentTitle !== null) {

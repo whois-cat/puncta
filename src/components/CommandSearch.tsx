@@ -33,7 +33,8 @@ const MAX_SNIPPET_LENGTH = 68;
 function cleanMarkdownLine(line: string): string {
   return line
     .replace(/^\s*(?:[-*]\s+\[[ xX]\]\s*|[-*]\s+|\d+\.\s+|#{1,6}\s+|>\s?)/, '')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/\[((?:\\.|[^\]\\])+)\]\([^)]+\)/g, '$1')
+    .replace(/\\([!-/:-@[-`{-~])/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -59,8 +60,8 @@ function findMatchingLineSnippet(markdown: string, lowerQuery: string): string |
   if (!markdown) return null;
   const lines = markdown.split(/\r?\n/);
   for (const rawLine of lines) {
-    if (!rawLine.toLowerCase().includes(lowerQuery)) continue;
     const cleaned = cleanMarkdownLine(rawLine);
+    if (!`${rawLine}\n${cleaned}`.toLowerCase().includes(lowerQuery)) continue;
     const display = cleaned.toLowerCase().includes(lowerQuery)
       ? cleaned
       : rawLine.replace(/\s+/g, ' ').trim();

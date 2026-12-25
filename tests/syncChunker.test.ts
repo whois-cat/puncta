@@ -145,7 +145,7 @@ describe('hybridStorage backup & overflow merge', () => {
     expect(merged.contents.ideas).toBe('# Updated remote ideas');
   });
 
-  it('caps note count, bounds title/zenAnchor lengths, and strips invalid stats dates in parseFullBackupJson', () => {
+  it('keeps every sheet, bounds title/zenAnchor lengths, and strips invalid stats dates in parseFullBackupJson', () => {
     const base = createDefaultState();
     const tenNotes = Array.from({ length: 10 }, (_, idx) => ({
       id: `note_${idx}`,
@@ -167,7 +167,6 @@ describe('hybridStorage backup & overflow merge', () => {
         settings: {
           ...base.meta.settings,
           zenAnchor: 'A'.repeat(400),
-          activeNoteId: 'note_9',
         },
       },
       contents,
@@ -185,10 +184,10 @@ describe('hybridStorage backup & overflow merge', () => {
 
     const restored = parseFullBackupJson(raw);
     expect(restored).not.toBeNull();
-    expect(restored!.meta.notes).toHaveLength(7);
+    // More sheets than tabs can exist after merging devices, so a restore must keep them all
+    expect(restored!.meta.notes).toHaveLength(10);
     expect(restored!.meta.notes[0].title.length).toBe(80);
     expect(restored!.meta.settings.zenAnchor.length).toBe(240);
-    expect(restored!.meta.settings.activeNoteId).toBe('note_0');
     expect(restored!.stats.byDate).toEqual({ '2026-12-21': 5 });
   });
 });

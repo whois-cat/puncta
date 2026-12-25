@@ -3,6 +3,17 @@ import type { NoteMeta } from '../types';
 const DB_NAME = 'puncta_fs_v1';
 const STORE_NAME = 'handles';
 const VAULT_KEY = 'vaultDir';
+const WRITTEN_KEY = 'vaultWritten';
+
+/** filename -> text Puncta last wrote there. Anything else on disk belongs to the user. */
+export type WrittenFiles = Record<string, string>;
+
+export interface FolderExportResult {
+  folderName: string;
+  count: number;
+  /** Existing files that were left alone; those sheets went to a "(Puncta)" copy instead */
+  keptFiles: string[];
+}
 
 interface DirHandleWithPerms extends FileSystemDirectoryHandle {
   queryPermission?: (descriptor: { mode: 'read' | 'readwrite' }) => Promise<PermissionState>;
@@ -38,14 +49,14 @@ function openHandleDb(): Promise<IDBDatabase> {
   });
 }
 
-async function loadSavedHandle(): Promise<DirHandleWithPerms | null> {
+async function readStored<T>(key: string): Promise<T | null> {
   if (!isFolderSyncSupported()) return null;
   try {
     const db = await openHandleDb();
-    return await new Promise<DirHandleWithPerms | null>((resolve) => {
+    return await new Promise<T | null>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
-      const req = tx.objectStore(STORE_NAME).get(VAULT_KEY);
-      req.onsuccess = () => resolve((req.result as DirHandleWithPerms | undefined) ?? null);
+      const req = tx.objectStore(STORE_NAME).get(key);
+      req.onsuccess = () => resolve((req.result as T | undefined) ?? null);
       req.onerror = () => resolve(null);
       tx.oncomplete = () => db.close();
     });
@@ -54,11 +65,14 @@ async function loadSavedHandle(): Promise<DirHandleWithPerms | null> {
   }
 }
 
-async function saveHandle(handle: DirHandleWithPerms): Promise<void> {
+const loadSavedHandle = () => readStored<DirHandleWithPerms>(VAULT_KEY);
+
+async function saveVault(handle: DirHandleWithPerms, written: WrittenFiles): Promise<void> {
   const db = await openHandleDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
     tx.objectStore(STORE_NAME).put(handle, VAULT_KEY);
+    tx.objectStore(STORE_NAME).put(written, WRITTEN_KEY);
     tx.oncomplete = () => {
       db.close();
       resolve();
@@ -77,6 +91,7 @@ export async function clearSavedVaultFolder(): Promise<void> {
     await new Promise<void>((resolve) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).delete(VAULT_KEY);
+      tx.objectStore(STORE_NAME).delete(WRITTEN_KEY);
       tx.oncomplete = () => {
         db.close();
         resolve();
@@ -130,35 +145,82 @@ async function ensureReadWritePermission(handle: DirHandleWithPerms): Promise<bo
   return true;
 }
 
+async function readExistingText(
+  dir: FileSystemDirectoryHandle,
+  filename: string
+): Promise<string | null> {
+  try {
+    const file = await (await dir.getFileHandle(filename)).getFile();
+    return await file.text();
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'NotFoundError') return null;
+    throw err;
+  }
+}
+
 /**
- * Writes one clean .md file per Puncta sheet into the chosen directory.
- * Strictly non-destructive: never deletes existing files in the user's vault.
+ * Writes one .md file per sheet. A file is overwritten only if its text is exactly what Puncta
+ * wrote last time; otherwise it stays and the sheet goes to "Title (Puncta).md".
+ * `written` is updated in place, so progress survives an error halfway through.
  */
-async function writeSheetsToHandle(
+export async function writeSheetsToFolder(
+  dir: FileSystemDirectoryHandle,
+  notes: NoteMeta[],
+  contents: Record<string, string>,
+  written: WrittenFiles
+): Promise<FolderExportResult> {
+  const usedNames = new Set<string>();
+  const keptFiles: string[] = [];
+
+  for (const note of notes) {
+    const md = (contents[note.id] ?? '').trimEnd() + '\n';
+    let filename = sanitizeSheetFilename(note.title, usedNames);
+    let existing = await readExistingText(dir, filename);
+
+    while (existing !== null && existing !== md && existing !== written[filename]) {
+      keptFiles.push(filename);
+      filename = sanitizeSheetFilename(
+        filename.replace(/\.md$/, '').replace(/( \(Puncta\))?( \(\d+\))?$/, ' (Puncta)'),
+        usedNames
+      );
+      existing = await readExistingText(dir, filename);
+    }
+
+    if (existing !== md) {
+      const writable = await (await dir.getFileHandle(filename, { create: true })).createWritable();
+      await writable.write(md);
+      await writable.close();
+    }
+    written[filename] = md;
+  }
+
+  return { folderName: dir.name, count: notes.length, keptFiles };
+}
+
+async function exportToHandle(
   handle: DirHandleWithPerms,
   notes: NoteMeta[],
   contents: Record<string, string>
-): Promise<{ folderName: string; count: number }> {
-  const usedNames = new Set<string>();
-  let written = 0;
-
-  for (const note of notes) {
-    const filename = sanitizeSheetFilename(note.title, usedNames);
-    const md = (contents[note.id] ?? '').trimEnd() + '\n';
-    const fileHandle = await handle.getFileHandle(filename, { create: true });
-    const writable = await fileHandle.createWritable();
-    await writable.write(md);
-    await writable.close();
-    written += 1;
+): Promise<FolderExportResult> {
+  const granted = await ensureReadWritePermission(handle);
+  if (!granted) {
+    throw new Error('Folder write permission was not granted.');
   }
 
-  return { folderName: handle.name, count: written };
+  const previous = await loadSavedHandle();
+  const isSameFolder = previous !== null && (await previous.isSameEntry(handle));
+  const written = (isSameFolder && (await readStored<WrittenFiles>(WRITTEN_KEY))) || {};
+  try {
+    return await writeSheetsToFolder(handle, notes, contents, written);
+  } finally {
+    await saveVault(handle, written);
+  }
 }
 
 export async function pickAndExportToFolder(
   notes: NoteMeta[],
   contents: Record<string, string>
-): Promise<{ folderName: string; count: number } | null> {
+): Promise<FolderExportResult | null> {
   const picker = (window as WindowWithDirPicker).showDirectoryPicker;
   if (!picker) return null;
 
@@ -172,28 +234,17 @@ export async function pickAndExportToFolder(
     throw err;
   }
 
-  const granted = await ensureReadWritePermission(handle);
-  if (!granted) {
-    throw new Error('Folder write permission was not granted.');
-  }
-
-  await saveHandle(handle);
-  return writeSheetsToHandle(handle, notes, contents);
+  return exportToHandle(handle, notes, contents);
 }
 
 export async function syncToSavedFolder(
   notes: NoteMeta[],
   contents: Record<string, string>
-): Promise<{ folderName: string; count: number } | null> {
+): Promise<FolderExportResult | null> {
   const handle = await loadSavedHandle();
   if (!handle) {
     return pickAndExportToFolder(notes, contents);
   }
 
-  const granted = await ensureReadWritePermission(handle);
-  if (!granted) {
-    throw new Error('Folder write permission was not granted.');
-  }
-
-  return writeSheetsToHandle(handle, notes, contents);
+  return exportToHandle(handle, notes, contents);
 }

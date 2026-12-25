@@ -63,7 +63,7 @@ interface SettingsModalProps {
   onCopyActiveMarkdown: () => void;
   onExportActiveMarkdown: () => void;
   onExportAllMarkdown: () => void;
-  onImportMarkdown: (content: string) => void;
+  onImportMarkdown: (content: string) => boolean;
   onExportFullBackup: () => void;
   onImportFullBackup: (rawJson: string) => string | null;
   onNotify: (msg: string) => void;
@@ -313,9 +313,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        onImportMarkdown(reader.result);
-        if (isLargeForSync) {
-          const warnMsg = `Imported (${sizeKb} KB) — exceeds 90 KB; large notes may stay local-only when Chrome Sync hits 100 KB.`;
+        const imported = onImportMarkdown(reader.result);
+        if (imported && isLargeForSync) {
+          const warnMsg = `Imported ${sizeKb} KB. Chrome Sync holds 100 KB, so large notes may stay on this device.`;
           setImportWarning(warnMsg);
           onNotify(warnMsg);
         }
@@ -365,7 +365,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       .then((res) => {
         if (!res) return;
         setVaultFolderName(res.folderName);
-        onNotify(`Saved ${res.count} .md sheets to "${res.folderName}"`);
+        onNotify(
+          res.keptFiles.length > 0
+            ? `Saved to "${res.folderName}". Left untouched: ${res.keptFiles.join(', ')}`
+            : `Saved ${res.count} .md sheets to "${res.folderName}"`
+        );
       })
       .catch((err) => {
         const msg = err instanceof Error ? err.message : 'Could not write to folder.';
@@ -583,7 +587,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <span className="settings-row-title">Switch tabs on hover</span>
                       <span className="settings-row-desc">
-                        Glide across Notes, Bookmarks &amp; sheets without clicking
+                        Move between views and sheets without clicking
                       </span>
                     </div>
                     <ToggleSwitch
@@ -605,7 +609,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="settings-row-info">
                         <span className="settings-row-title">Daily reset · {activeNote.title}</span>
                         <span className="settings-row-desc">
-                          Uncheck completed circles automatically every morning
+                          Uncheck finished tasks every morning
                         </span>
                       </div>
                       <div className="settings-row-actions">
@@ -629,7 +633,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <span className="settings-row-title">Pomodoro system alerts</span>
                       <span className="settings-row-desc">
-                        Local OS notification when a focus or break timer ends
+                        Get a notification when a session or break ends
                       </span>
                     </div>
                     <ToggleSwitch
@@ -642,14 +646,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                   <div className="settings-row">
                     <div className="settings-row-info">
-                      <span className="settings-row-title">Offline calm quote</span>
+                      <span className="settings-row-title">Calm quote</span>
                       <span className="settings-row-desc">
-                        Show a quiet line on the Hide all screen
+                        Show a short quote on the Hide all screen
                       </span>
                     </div>
                     <ToggleSwitch
                       checked={zenShowQuoteFallback}
-                      ariaLabel="Offline calm quote"
+                      ariaLabel="Calm quote"
                       onChange={onToggleQuoteFallback}
                     />
                   </div>
@@ -672,7 +676,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <span className="settings-row-title">Group pinned links</span>
                       <span className="settings-row-desc">
-                        Organize pinned sites into clusters (AI, Mail, Dev, Media…)
+                        Sort pinned sites into groups like Mail, Dev or Media
                       </span>
                     </div>
                     <ToggleSwitch
@@ -686,7 +690,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row">
                       <div className="settings-row-info">
                         <span className="settings-row-title">Groups layout</span>
-                        <span className="settings-row-desc">How pinned clusters are displayed</span>
+                        <span className="settings-row-desc">How groups look on the board</span>
                       </div>
                       <div
                         className="settings-inline-seg"
@@ -714,7 +718,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <div className="settings-row-info">
                         <span className="settings-row-title">Reset group assignments</span>
                         <span className="settings-row-desc">
-                          Returns pinned links to ungrouped without unpinning them
+                          Links stay pinned, just without groups
                         </span>
                       </div>
                       <button
@@ -736,7 +740,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <span className="settings-row-title">Send bookmarks to tasks</span>
                       <span className="settings-row-desc">
-                        Show a quick button on pages &amp; bookmarks to add them to Notes
+                        Add a button that turns a bookmark into a task
                       </span>
                     </div>
                     <ToggleSwitch
@@ -759,7 +763,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <span className="settings-row-title">Local-only mode</span>
                       <span className="settings-row-desc">
-                        Store everything on this device only (disables Chrome Sync)
+                        Keep everything on this device and turn off Chrome Sync
                       </span>
                     </div>
                     <ToggleSwitch
@@ -775,15 +779,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         {isLocalOnlyStatus ? 'Local storage' : 'Chrome Sync quota'}
                       </span>
                       <span className="settings-row-desc">
-                        {usedKb} / {quotaKb} KB ({pct}%)
+                        {localOnly ? `${usedKb} KB` : `${usedKb} / ${quotaKb} KB (${pct}%)`}
                       </span>
                     </div>
-                    <div className="quota-track" aria-hidden="true">
-                      <div
-                        className={`quota-fill${pct >= 80 ? ' is-warn' : ''}`}
-                        style={{ width: `${pct}%` }}
-                      />
-                    </div>
+                    {!localOnly && (
+                      <div className="quota-track" aria-hidden="true">
+                        <div
+                          className={`quota-fill${pct >= 80 ? ' is-warn' : ''}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    )}
+                    {!localOnly && syncStatus.message && (
+                      <span className="settings-row-desc">{syncStatus.message}</span>
+                    )}
                   </div>
                 </div>
               </div>
@@ -798,7 +807,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           {vaultFolderName ? `Connected: ${vaultFolderName}` : 'Export to folder'}
                         </span>
                         <span className="settings-row-desc">
-                          Writes one .md file per sheet. Never deletes existing files.
+                          One .md file per sheet. Your own files are never overwritten.
                         </span>
                       </div>
                       <div className="settings-row-actions">
@@ -924,7 +933,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               Obsidian: {vaultFolderName}
             </button>
           ) : (
-            <span className="settings-footer-muted">100% offline · zero network</span>
+            <span className="settings-footer-muted">No servers · no tracking</span>
           )}
         </div>
       </div>
