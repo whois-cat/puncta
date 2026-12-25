@@ -1,9 +1,9 @@
 {
   "name": "puncta",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "license": "MIT",
   "type": "module",
-  "description": "Close the 47 mental tabs. 100% offline Chrome new tab with Markdown brain dump, auto-reset routines, Pomodoro, bookmarks & Obsidian export.",
+  "description": "Close the 47 mental tabs. Markdown notes, daily routines, a focus timer and tidy bookmarks in one calm new tab. No account, no ads.",
   "homepage": "https://github.com/whois-cat/puncta",
   "repository": {
     "type": "git",
@@ -13,7 +13,7 @@
     "url": "https://github.com/whois-cat/puncta/issues"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.12.0"
   },
   "scripts": {
     "dev": "vite",
@@ -21,7 +21,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "zip": "npm run build && rm -f puncta-v$npm_package_version.zip && (cd dist && zip -r -X ../puncta-v$npm_package_version.zip . -x '*.DS_Store')"
+    "zip": "npm run build && rm -f puncta-v$npm_package_version.zip && (cd dist && find . -exec touch -t 202601010000 {} + && find . -type f ! -name .DS_Store | LC_ALL=C sort | zip -X -@ ../puncta-v$npm_package_version.zip)"
   },
   "dependencies": {
     "@tiptap/core": "^2.11.5",
@@ -42,6 +42,6 @@
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "^5.7.3",
     "vite": "^6.1.0",
-    "vitest": "^3.0.5"
+    "vitest": "^5.1.2"
   }
 }

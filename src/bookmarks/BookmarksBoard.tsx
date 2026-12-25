@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  countFolderItems,
   createBookmarkFolder,
   createBookmarkLink,
   flattenFolderLinks,
@@ -663,7 +662,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
       await onRefresh();
       onNotify(`Moved "${sourceFolder.title}" into "${targetFolder.title}"`);
     } catch {
-      onNotify('Could not move folder (Chrome Account vs. Local folders cannot be mixed)');
+      onNotify('Chrome can’t move folders between your account and this device');
     }
   };
 
@@ -691,13 +690,13 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
   const handleDeletePinGroup = (groupId: string, groupName: string) => {
     onUpdatePinnedGroups(deletePinnedGroup(pinnedGroups, groupId));
     setOpenCardMenuId(null);
-    onNotify(`Removed group "${groupName}" — links stayed pinned`);
+    onNotify(`Removed group "${groupName}". Its links are still pinned`);
   };
 
   const handleAutoGroupPins = () => {
     const starter = buildStarterPinnedGroups(pinnedSites);
     if (starter.length === 0) {
-      onNotify('No starter domains matched — click + Group to create your own');
+      onNotify('Nothing to group automatically. Click + Group to make your own');
       return;
     }
     onUpdatePinnedGroups(starter);
@@ -1114,15 +1113,9 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
     }
   };
 
-  const handleRequestDeleteActiveFolder = async () => {
-    if (!activeFolder) return;
+  const handleRequestDeleteActiveFolder = () => {
     setSheetMenuOpen(false);
-    const count = countFolderItems(activeFolder);
-    if (count > 0 && !confirmDeleteFolder) {
-      setConfirmDeleteFolder(true);
-      return;
-    }
-    await handleConfirmDeleteActiveFolder();
+    setConfirmDeleteFolder(true);
   };
 
   const handleConfirmDeleteActiveFolder = async () => {
@@ -1330,10 +1323,10 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
             <span className="bm-perm-dot" />
             <span className="bm-perm-dot is-accent" />
           </div>
-          <h2>Connect Chrome bookmarks</h2>
+          <h2>Bring your bookmarks along</h2>
           <p>
-            Organize your folders and pages directly inside Puncta and keep your top Chrome bar
-            clean. Bookmarks stay 100% local in Chrome — Puncta makes zero network requests.
+            Search, pin and tidy the bookmarks you already have. They stay in Chrome, and Puncta
+            never sends them anywhere.
           </p>
           <div className="bm-permission-actions">
             <button type="button" className="btn-primary" onClick={() => void onRequestPermission()}>
@@ -1350,6 +1343,14 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
 
   const handleDeclutterBar = async (mode: 'all' | 'folders') => {
     setOpenMenu(null);
+    const what = mode === 'all' ? 'everything' : 'all folders';
+    if (
+      !window.confirm(
+        `Move ${what} from the Chrome bar to Other bookmarks? Nothing gets deleted, but moving it back is manual.`
+      )
+    ) {
+      return;
+    }
     try {
       const { movedFolders, movedSites, failed } = await moveAllBarItemsToOther(mode);
       await onRefresh();
@@ -1794,7 +1795,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                     type="button"
                     className="craft-section-action"
                     onClick={handleAutoGroupPins}
-                    title="Locally group common domains (AI, Mail, Dev, Shop, Social, Media)"
+                    title="Sort well-known sites into groups like Mail, Dev and Media"
                   >
                     Auto-group
                   </button>
@@ -1870,7 +1871,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
               <input
                 type="text"
                 className="craft-input craft-input--sm"
-                placeholder="Group name (e.g. AI, Mail, Shop)"
+                placeholder="Group name (e.g. Mail, Dev, Shop)"
                 value={newPinGroupName}
                 maxLength={MAX_PINNED_GROUP_NAME}
                 autoFocus
@@ -2460,7 +2461,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
             )
           ) : (
             <p className="craft-empty-hint">
-              No pinned sites yet — hover any page below and click Pin.
+              Nothing pinned yet. Hover over a page below and click Pin.
             </p>
           )}
         </section>
@@ -2641,7 +2642,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
           />
 
           {filteredFolders.length === 0 ? (
-            <p className="craft-empty-hint">No folders yet — click New to create one.</p>
+            <p className="craft-empty-hint">No folders yet. Click New to add one.</p>
           ) : (
             <div className="craft-folders-grid">
               {filteredFolders.map((folder, idx) => {
@@ -3000,7 +3001,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                           type="button"
                           role="menuitem"
                           className="craft-popover-item is-danger"
-                          onClick={() => void handleRequestDeleteActiveFolder()}
+                          onClick={handleRequestDeleteActiveFolder}
                         >
                           Delete folder
                         </button>
@@ -3024,7 +3025,11 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
             {confirmDeleteFolder && sheet?.kind === 'folder' && activeFolder && (
               <div className="craft-confirm-banner" role="alertdialog" aria-label="Confirm delete">
                 <span className="craft-confirm-text">
-                  Delete “{activeFolder.title}” and all its bookmarks?
+                  Delete “{activeFolder.title}” and everything in it? This can’t be undone.
+                  {Boolean(activeFolder.hiddenLinkCount) &&
+                    ` It also holds ${activeFolder.hiddenLinkCount} link${
+                      activeFolder.hiddenLinkCount === 1 ? '' : 's'
+                    } Puncta doesn’t show, like bookmarklets and local files.`}
                 </span>
                 <div className="craft-confirm-actions">
                   <button
@@ -3103,7 +3108,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
               {sheetLinks.length === 0 &&
                 (sheet?.kind !== 'folder' || (activeFolder?.subfolders.length ?? 0) === 0) && (
                   <p className="craft-sheet-empty">
-                    No links yet — click Add link above to save one here.
+                    Empty for now. Click Add link to save one here.
                   </p>
                 )}
 

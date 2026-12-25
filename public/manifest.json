@@ -2,8 +2,9 @@
   "manifest_version": 3,
   "name": "Puncta — Minimal Markdown New Tab & Bookmarks",
   "short_name": "Puncta",
-  "version": "1.1.0",
-  "description": "Close the 47 mental tabs. Offline Chrome new tab: Markdown brain dump, auto-reset routines, Pomodoro, bookmarks & Obsidian export.",
+  "version": "1.1.1",
+  "minimum_chrome_version": "116",
+  "description": "Close the 47 mental tabs. Markdown notes, daily routines, a focus timer and tidy bookmarks in one calm new tab. No account, no ads.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

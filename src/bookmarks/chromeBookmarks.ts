@@ -1,4 +1,4 @@
-import { escapeMarkdownLabel, isSafeUrl, normalizeBookmarkInputUrl, sanitizeUrl } from '../utils/urlGuard';
+import { isSafeUrl, normalizeBookmarkInputUrl } from '../utils/urlGuard';
 
 export interface BookmarkLink {
   id: string;
@@ -15,6 +15,8 @@ export interface BookmarkSubfolder {
   title: string;
   links: BookmarkLink[];
   subfolders: BookmarkSubfolder[];
+  /** Bookmarklets, local files and browser pages Puncta does not show, nested ones included */
+  hiddenLinkCount?: number;
 }
 
 export interface BookmarkBoardFolder {
@@ -25,6 +27,7 @@ export interface BookmarkBoardFolder {
   onBookmarksBar: boolean;
   links: BookmarkLink[];
   subfolders: BookmarkSubfolder[];
+  hiddenLinkCount?: number;
 }
 
 export interface BookmarkWorkspace {
@@ -100,6 +103,7 @@ function collectSubfolder(
 ): BookmarkSubfolder {
   const links: BookmarkLink[] = [];
   const subfolders: BookmarkSubfolder[] = [];
+  let hiddenLinkCount = 0;
 
   for (const child of node.children ?? []) {
     if (child.unmodifiable || child.folderType === 'managed') continue;
@@ -113,9 +117,13 @@ function collectSubfolder(
           url: child.url,
           onBookmarksBar,
         });
+      } else {
+        hiddenLinkCount += 1;
       }
     } else if (child.children) {
-      subfolders.push(collectSubfolder(child, onBookmarksBar));
+      const subfolder = collectSubfolder(child, onBookmarksBar);
+      hiddenLinkCount += subfolder.hiddenLinkCount ?? 0;
+      subfolders.push(subfolder);
     }
   }
 
@@ -125,6 +133,7 @@ function collectSubfolder(
     title: node.title || 'Untitled',
     links,
     subfolders,
+    hiddenLinkCount,
   };
 }
 
@@ -239,6 +248,7 @@ export function extractBookmarkWorkspace(
           onBookmarksBar: isBar,
           links: sub.links,
           subfolders: sub.subfolders,
+          hiddenLinkCount: sub.hiddenLinkCount,
         });
       }
     }
@@ -255,10 +265,6 @@ export function flattenFolderLinks(folder: BookmarkBoardFolder): BookmarkLink[] 
   };
   for (const sub of folder.subfolders) walk(sub);
   return all;
-}
-
-export function countFolderItems(folder: BookmarkBoardFolder): number {
-  return flattenFolderLinks(folder).length + folder.subfolders.length;
 }
 
 // ---------------------------------------------------------------------------
@@ -432,6 +438,31 @@ export async function loadBookmarkWorkspace(): Promise<BookmarkWorkspace> {
   return extractBookmarkWorkspace(tree);
 }
 
+/** Calls back once per burst of changes, so a bulk move triggers a single reload. */
+export function subscribeBookmarkChanges(onChange: () => void): () => void {
+  if (!isExtensionEnvironment() || !chrome.bookmarks) return () => {};
+
+  let timer: number | null = null;
+  const schedule = () => {
+    if (timer !== null) window.clearTimeout(timer);
+    timer = window.setTimeout(onChange, 150);
+  };
+  const events = [
+    chrome.bookmarks.onCreated,
+    chrome.bookmarks.onRemoved,
+    chrome.bookmarks.onChanged,
+    chrome.bookmarks.onMoved,
+    chrome.bookmarks.onChildrenReordered,
+    chrome.permissions.onRemoved,
+  ] as unknown as chrome.events.Event<() => void>[];
+  for (const event of events) event.addListener(schedule);
+
+  return () => {
+    if (timer !== null) window.clearTimeout(timer);
+    for (const event of events) event.removeListener(schedule);
+  };
+}
+
 export async function moveBookmarkToParent(id: string, targetParentId: string): Promise<void> {
   if (!isExtensionEnvironment()) {
     const ws = loadPreviewWorkspace();
@@ -551,14 +582,6 @@ export async function moveAllBarItemsToOther(
   }
 
   return { movedFolders, movedSites, failed };
-}
-
-export async function moveAllBarFoldersToOther(
-  _folders?: BookmarkBoardFolder[],
-  _otherBookmarksId?: string
-): Promise<number> {
-  const res = await moveAllBarItemsToOther('folders');
-  return res.movedFolders;
 }
 
 export async function createBookmarkLink(
@@ -864,121 +887,4 @@ export async function openLinksInBackground(links: BookmarkLink[]): Promise<numb
   // Local browser preview fallback: open first URL cleanly without triggering popup blockers
   window.open(safeUrls[0], '_blank', 'noopener,noreferrer');
   return safeUrls.length;
-}
-
-function encodeUnbalancedUrlParens(url: string): string {
-  const chars = [...url];
-  const openStack: number[] = [];
-  const unbalancedClose = new Set<number>();
-
-  for (let idx = 0; idx < chars.length; idx += 1) {
-    if (chars[idx] === '(') {
-      openStack.push(idx);
-    } else if (chars[idx] === ')') {
-      if (openStack.length > 0) {
-        openStack.pop();
-      } else {
-        unbalancedClose.add(idx);
-      }
-    }
-  }
-
-  if (openStack.length === 0 && unbalancedClose.size === 0) {
-    return url;
-  }
-
-  const unbalancedOpen = new Set(openStack);
-  return chars
-    .map((ch, idx) => {
-      if (unbalancedOpen.has(idx)) return '%28';
-      if (unbalancedClose.has(idx)) return '%29';
-      return ch;
-    })
-    .join('');
-}
-
-function formatBookmarkMarkdownItem(link: BookmarkLink): string | null {
-  const safeUrl = sanitizeUrl(link.url);
-  if (!safeUrl) return null;
-  const safeTitle = escapeMarkdownLabel(link.title || safeUrl) || safeUrl;
-  return `- [${safeTitle}](${encodeUnbalancedUrlParens(safeUrl)})`;
-}
-
-function renderSubfolderMarkdown(
-  title: string,
-  links: BookmarkLink[],
-  subfolders: BookmarkSubfolder[],
-  depth: number
-): string {
-  const hashes = '#'.repeat(Math.min(6, depth));
-  const cleanTitle = title.replace(/[\r\n]+/g, ' ').trim() || 'Untitled';
-  const parts: string[] = [`${hashes} ${cleanTitle}`];
-
-  const linkLines = links
-    .map(formatBookmarkMarkdownItem)
-    .filter((line): line is string => line !== null);
-  if (linkLines.length > 0) {
-    parts.push(linkLines.join('\n'));
-  }
-
-  for (const sub of subfolders) {
-    parts.push(renderSubfolderMarkdown(sub.title, sub.links, sub.subfolders, depth + 1));
-  }
-
-  return parts.join('\n\n');
-}
-
-/**
- * Exports Chrome bookmarks workspace into a clean, portable Markdown document
- * (`# Bookmarks`, `## Pinned`, `## Pages`, `## Folders` with `###`/`####` hierarchy).
- */
-export function exportBookmarksToMarkdown(
-  quickSites: BookmarkLink[],
-  folders: BookmarkBoardFolder[],
-  pinnedPageIds: string[]
-): string {
-  const linkById = new Map<string, BookmarkLink>();
-  for (const site of quickSites) {
-    linkById.set(site.id, site);
-  }
-  const indexSubfolder = (sub: BookmarkSubfolder) => {
-    for (const l of sub.links) linkById.set(l.id, l);
-    for (const child of sub.subfolders) indexSubfolder(child);
-  };
-  for (const folder of folders) {
-    for (const l of folder.links) linkById.set(l.id, l);
-    for (const sub of folder.subfolders) indexSubfolder(sub);
-  }
-
-  const sections: string[] = ['# Bookmarks'];
-
-  const seenPinned = new Set<string>();
-  const pinnedLines: string[] = [];
-  for (const id of pinnedPageIds) {
-    if (seenPinned.has(id)) continue;
-    seenPinned.add(id);
-    const link = linkById.get(id);
-    if (!link) continue;
-    const formatted = formatBookmarkMarkdownItem(link);
-    if (formatted) pinnedLines.push(formatted);
-  }
-  if (pinnedLines.length > 0) {
-    sections.push(`## Pinned\n\n${pinnedLines.join('\n')}`);
-  }
-
-  const pageLines = quickSites
-    .map(formatBookmarkMarkdownItem)
-    .filter((line): line is string => line !== null);
-  if (pageLines.length > 0) {
-    sections.push(`## Pages\n\n${pageLines.join('\n')}`);
-  }
-
-  if (folders.length > 0) {
-    const folderBlocks = folders.map((folder) =>
-      renderSubfolderMarkdown(folder.title, folder.links, folder.subfolders, 3)
-    );
-    sections.push(`## Folders\n\n${folderBlocks.join('\n\n')}`);
-  }
-
-  return sections.join('\n\n');
 }

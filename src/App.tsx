@@ -20,6 +20,7 @@ import {
   TAB_WRITER_ID,
   applyDailyResets,
   createDefaultState,
+  recordDeletedNotes,
   parseFullBackupJson,
   serializeFullBackupJson,
 } from './storage/hybridStorage';
@@ -52,6 +53,23 @@ const CommandSearch = lazy(() =>
 );
 
 const LAST_VIEW_STORAGE_KEY = 'puncta_last_view_v1';
+const ACTIVE_NOTE_STORAGE_KEY = 'puncta_active_note_v1';
+
+function readActiveNoteId(): string {
+  try {
+    return localStorage.getItem(ACTIVE_NOTE_STORAGE_KEY) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function saveActiveNoteId(noteId: string): void {
+  try {
+    localStorage.setItem(ACTIVE_NOTE_STORAGE_KEY, noteId);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 function readLastWorkspaceView(): 'notes' | 'bookmarks' {
   try {
@@ -76,6 +94,7 @@ import {
   hasBookmarksPermission,
   loadBookmarkWorkspace,
   requestBookmarksPermission,
+  subscribeBookmarkChanges,
   type BookmarkBoardFolder,
   type BookmarkLink,
 } from './bookmarks/chromeBookmarks';
@@ -112,6 +131,8 @@ function downloadTextFile(
 export const App: React.FC = () => {
   const [state, setState] = useState<PunctaState | null>(null);
   const [view, setView] = useState<AppView>('notes');
+  // Kept per tab: switching sheets here must not switch them in other tabs or devices
+  const [activeNoteId, setActiveNoteId] = useState(readActiveNoteId);
   const [externalVersion, setExternalVersion] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -149,6 +170,11 @@ export const App: React.FC = () => {
     lastWorkspaceViewRef.current = next;
     saveLastWorkspaceView(next);
     setView(next);
+  }, []);
+
+  const selectNote = useCallback((noteId: string) => {
+    saveActiveNoteId(noteId);
+    setActiveNoteId(noteId);
   }, []);
 
   const scheduleViewHover = useCallback(
@@ -244,6 +270,12 @@ export const App: React.FC = () => {
       if (noticeTimerRef.current !== null) window.clearTimeout(noticeTimerRef.current);
     };
   }, [refreshBookmarks]);
+
+  // Follow bookmark edits made in Chrome itself or in another tab
+  useEffect(() => {
+    if (!bmPermission) return;
+    return subscribeBookmarkChanges(() => void refreshBookmarks());
+  }, [bmPermission, refreshBookmarks]);
 
   // Subscribe to live Pomodoro state for the topbar Hide all indicator
   useEffect(() => {
@@ -409,13 +441,7 @@ export const App: React.FC = () => {
           if (target) {
             ev.preventDefault();
             selectWorkspaceView('notes');
-            commitState((prev) => ({
-              ...prev,
-              meta: {
-                ...prev.meta,
-                settings: { ...prev.meta.settings, activeNoteId: target.id },
-              },
-            }));
+            selectNote(target.id);
           }
         }
       }
@@ -423,20 +449,21 @@ export const App: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [view, searchOpen, settingsOpen, state, commitState, selectWorkspaceView]);
+  }, [view, searchOpen, settingsOpen, state, selectNote, selectWorkspaceView]);
 
   const activeNote = useMemo<NoteMeta | undefined>(() => {
     if (!state) return undefined;
-    return (
-      state.meta.notes.find((n) => n.id === state.meta.settings.activeNoteId) ??
-      state.meta.notes[0]
-    );
-  }, [state]);
+    return state.meta.notes.find((n) => n.id === activeNoteId) ?? state.meta.notes[0];
+  }, [state, activeNoteId]);
 
   const activeContent = activeNote && state ? (state.contents[activeNote.id] ?? '') : '';
   const activeCompletedCount = useMemo(
     () => countCompletedTasks(activeContent),
     [activeContent]
+  );
+  const activeClearableCount = useMemo(
+    () => (activeCompletedCount > 0 ? clearCompletedTasks(activeContent).removedCount : 0),
+    [activeContent, activeCompletedCount]
   );
 
   const handleTaskToggle = useCallback(
@@ -500,21 +527,15 @@ export const App: React.FC = () => {
   const handleSelectNote = useCallback(
     (noteId: string) => {
       selectWorkspaceView('notes');
-      commitState((prev) => ({
-        ...prev,
-        meta: {
-          ...prev.meta,
-          settings: { ...prev.meta.settings, activeNoteId: noteId },
-        },
-      }));
+      selectNote(noteId);
     },
-    [commitState, selectWorkspaceView]
+    [selectNote, selectWorkspaceView]
   );
 
   const handleAddNote = useCallback(() => {
+    const id = `note_${Date.now().toString(36)}`;
+    if ((stateRef.current?.meta.notes.length ?? 0) >= MAX_NOTE_TABS) return;
     commitState((prev) => {
-      if (prev.meta.notes.length >= MAX_NOTE_TABS) return prev;
-      const id = `note_${Date.now().toString(36)}`;
       const num = prev.meta.notes.length + 1;
       const newMeta: NoteMeta = {
         id,
@@ -529,7 +550,6 @@ export const App: React.FC = () => {
         meta: {
           ...prev.meta,
           notes: [...prev.meta.notes, newMeta],
-          settings: { ...prev.meta.settings, activeNoteId: id },
         },
         contents: {
           ...prev.contents,
@@ -537,7 +557,8 @@ export const App: React.FC = () => {
         },
       };
     });
-  }, [commitState]);
+    selectNote(id);
+  }, [commitState, selectNote]);
 
   const handleRenameNote = useCallback(
     (id: string, title: string) => {
@@ -569,16 +590,12 @@ export const App: React.FC = () => {
         if (remaining.length === 0) return prev;
         const nextContents = { ...prev.contents };
         delete nextContents[id];
-        const nextActive =
-          prev.meta.settings.activeNoteId === id
-            ? remaining[0].id
-            : prev.meta.settings.activeNoteId;
         return {
           ...prev,
           meta: {
             ...prev.meta,
             notes: remaining.map((n, idx) => ({ ...n, order: idx })),
-            settings: { ...prev.meta.settings, activeNoteId: nextActive },
+            deletedNotes: recordDeletedNotes(prev.meta, remaining),
           },
           contents: nextContents,
         };
@@ -732,9 +749,9 @@ export const App: React.FC = () => {
   }, [state, showNotice]);
 
   const handleImportMarkdown = useCallback(
-    (imported: string) => {
+    (imported: string): boolean => {
       const current = stateRef.current;
-      if (!activeNote || !current) return;
+      if (!activeNote || !current) return false;
       const entries = parseAllSheetsBundle(imported);
 
       if (entries.length > 0) {
@@ -747,6 +764,7 @@ export const App: React.FC = () => {
         let createdIdx = 0;
         let importedCount = 0;
         let skippedCount = 0;
+        const replacedTitles: string[] = [];
 
         for (const entry of entries) {
           const cleanTitle = entry.title.trim().slice(0, 24) || 'Untitled';
@@ -758,6 +776,7 @@ export const App: React.FC = () => {
           if (existingIdx !== -1) {
             const target = nextNotes[existingIdx];
             matchedExistingIds.add(target.id);
+            if ((nextContents[target.id] ?? '').trim()) replacedTitles.push(target.title);
             nextNotes[existingIdx] = { ...target, updatedAt: now };
             nextContents[target.id] = entry.markdown;
             if (!firstImportedId) firstImportedId = target.id;
@@ -781,19 +800,23 @@ export const App: React.FC = () => {
           }
         }
 
+        if (
+          replacedTitles.length > 0 &&
+          !window.confirm(`Replace the current text in: ${replacedTitles.join(', ')}?`)
+        ) {
+          return false;
+        }
+
         const orderedNotes = nextNotes.map((n, idx) => ({ ...n, order: idx }));
         commitState((prev) => ({
           ...prev,
           meta: {
             ...prev.meta,
             notes: orderedNotes,
-            settings: {
-              ...prev.meta.settings,
-              activeNoteId: firstImportedId ?? prev.meta.settings.activeNoteId,
-            },
           },
           contents: nextContents,
         }));
+        if (firstImportedId) selectNote(firstImportedId);
 
         setExternalVersion((v) => v + 1);
         setSettingsOpen(false);
@@ -802,7 +825,14 @@ export const App: React.FC = () => {
             ? `Imported ${importedCount} sheet${importedCount === 1 ? '' : 's'} (limit ${MAX_NOTE_TABS})`
             : `Imported ${importedCount} sheet${importedCount === 1 ? '' : 's'}`
         );
-        return;
+        return true;
+      }
+
+      if (
+        (current.contents[activeNote.id] ?? '').trim() &&
+        !window.confirm(`Replace the current text in "${activeNote.title}"?`)
+      ) {
+        return false;
       }
 
       commitState((prev) => ({
@@ -821,8 +851,9 @@ export const App: React.FC = () => {
       setExternalVersion((v) => v + 1);
       setSettingsOpen(false);
       showNotice(`Imported into "${activeNote.title}"`);
+      return true;
     },
-    [activeNote, commitState, showNotice]
+    [activeNote, commitState, selectNote, showNotice]
   );
 
   const handleExportFullBackupJson = useCallback(() => {
@@ -844,10 +875,23 @@ export const App: React.FC = () => {
         showNotice(msg);
         return msg;
       }
+      const current = stateRef.current;
+      if (!current) return null;
+      if (!window.confirm('Restore this backup? It replaces all current sheets and settings.')) {
+        return null;
+      }
       const now = Date.now();
+      // Restoring is an edit made now, otherwise newer copies in other tabs or devices would undo it
       const restored: PunctaState = {
         meta: {
           ...parsed.meta,
+          notes: parsed.meta.notes.map((n) => ({ ...n, updatedAt: now })),
+          settings: {
+            ...parsed.meta.settings,
+            localOnly: current.meta.settings.localOnly,
+            syncPending: current.meta.settings.syncPending,
+          },
+          deletedNotes: recordDeletedNotes(current.meta, parsed.meta.notes, now - 1),
           updatedAt: now,
           writerId: TAB_WRITER_ID,
         },
@@ -875,7 +919,7 @@ export const App: React.FC = () => {
         ...prev,
         meta: {
           ...prev.meta,
-          settings: { ...prev.meta.settings, localOnly },
+          settings: { ...prev.meta.settings, localOnly, syncPending: false },
         },
       }));
       showNotice(localOnly ? 'Local-only storage enabled' : 'Chrome Sync enabled');
@@ -1007,6 +1051,24 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {settings.syncPending && (
+        <aside className="sync-notice" aria-label="Chrome Sync">
+          <p>Your notes sync between your devices through your Google account.</p>
+          <div className="sync-notice-actions">
+            <button type="button" className="mac-btn" onClick={() => handleToggleLocalOnly(true)}>
+              Keep on this device
+            </button>
+            <button
+              type="button"
+              className="mac-btn mac-btn--primary"
+              onClick={() => handleToggleLocalOnly(false)}
+            >
+              Got it
+            </button>
+          </div>
+        </aside>
+      )}
+
       {view === 'notes' && activeNote && (
         <main className="notes-stage" aria-label="Markdown notes">
           <h1 className="sr-only">Notes</h1>
@@ -1035,14 +1097,14 @@ export const App: React.FC = () => {
               </button>
             )}
 
-            {!activeNote.dailyReset && activeCompletedCount > 0 && (
+            {!activeNote.dailyReset && activeClearableCount > 0 && (
               <button
                 type="button"
                 className="sheet-reset-now-btn"
                 onClick={() => handleClearCompleted(activeNote.id)}
-                title="Remove checked lines from this sheet (your dot stats stay saved)"
+                title="Remove finished tasks. Your dots stay"
               >
-                Clear done ({activeCompletedCount})
+                Clear done ({activeClearableCount})
               </button>
             )}
           </div>
@@ -1250,7 +1312,7 @@ export const App: React.FC = () => {
             }
             onClearPinnedGroups={() => {
               handleUpdatePinnedGroups([]);
-              showNotice('Cleared pinned groups — all links stayed pinned');
+              showNotice('Groups cleared. Your links are still pinned');
             }}
             onToggleLocalOnly={handleToggleLocalOnly}
             onToggleDailyReset={handleToggleDailyReset}

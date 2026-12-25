@@ -126,17 +126,20 @@ export const NoteTabs: React.FC<NoteTabsProps> = ({
         );
       })}
 
-      {notes.length < MAX_NOTE_TABS && (
-        <button
-          type="button"
-          className="note-tab-add"
-          onClick={onAdd}
-          aria-label="New sheet"
-          title="New sheet"
-        >
-          +
-        </button>
-      )}
+      <button
+        type="button"
+        className="note-tab-add"
+        onClick={onAdd}
+        disabled={notes.length >= MAX_NOTE_TABS}
+        aria-label="New sheet"
+        title={
+          notes.length >= MAX_NOTE_TABS
+            ? `${MAX_NOTE_TABS} sheets is the limit. Close one to add another.`
+            : 'New sheet'
+        }
+      >
+        +
+      </button>
     </nav>
   );
 };

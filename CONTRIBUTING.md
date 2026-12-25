@@ -1,26 +1,33 @@
-# Contributing to Puncta
+# Contributing
 
-Thanks for your interest in Puncta. Before opening a PR, please keep our core design principles in mind:
+Thanks for stopping by! Bug reports, small fixes and good questions are all useful.
 
-## Principles (Anti-Bloat)
-
-- **Zero network by design:** Never add external API calls, third-party CDN fonts/icons, or analytics/telemetry. Keep `connect-src 'none'` intact.
-- **Minimal dependencies:** Avoid adding heavy UI frameworks or icon packs unless strictly necessary.
-- **Calm, focused scope:** Puncta is a local-first Markdown scratchpad, Chrome bookmark organizer, and lightweight Pomodoro + dot stats view — not an all-in-one dashboard (no weather, news, crypto, or cloud accounts).
-
-## Local Development
+## Getting started
 
 ```bash
 npm ci
+npm run dev      # preview in a normal tab, with sample bookmarks
 npm test
-npm run dev      # browser preview mode with mock bookmarks
-npm run build    # production MV3 bundle in dist/
+npm run build    # unpacked extension in dist/
 ```
 
-Note: During `npm run build`, Vite may log a benign warning that `/theme-init.js` in `index.html` cannot be bundled because it is a classic non-module script intentionally loaded from `public/` to prevent light/dark flash on New Tab open.
+You'll need Node.js 22.12 or newer. Vite warns that `theme-init.js` can't be bundled. That's expected: it runs before the page renders, so the theme doesn't flash.
 
-## Pull Requests
+## Before you write a feature
 
-1. Run `npm test` and `npm run build` locally before pushing.
-2. Add unit tests under `tests/` for any storage, Markdown codec, Pomodoro, or bookmark-grouping logic changes.
-3. Keep PRs focused and small.
+Open an issue first. Puncta says no to a lot of things, and it's better to find out before you spend a weekend on it.
+
+- **No network.** `connect-src 'none'` stays. No remote fonts, icons or analytics.
+- **Few dependencies.** If it takes 30 lines, write the 30 lines.
+- **Small scope.** Notes, routines, focus, bookmarks. No weather, news or accounts.
+
+## Pull requests
+
+1. Keep it to one thing.
+2. Add a test if you touch storage, sync, the Markdown codec, export or the timer. A lost note is the worst bug we can ship.
+3. Run `npm test` and `npm run build`.
+
+## Good places to start
+
+- `src/bookmarks/BookmarksBoard.tsx` is too big and would love to be split up.
+- Keyboard and screen reader testing is always welcome.

@@ -79,7 +79,13 @@ export function splitStringByUtf8Bytes(text: string, maxBytes: number = SAFE_CHU
         ? 2
         : code < 0x20
           ? 6
-          : utf8ByteLength(ch);
+          : code < 0x80
+            ? 1
+            : code < 0x800
+              ? 2
+              : code < 0x10000
+                ? 3
+                : 4;
 
     if (currentBytes + escapedLen > maxBytes && current.length > 0) {
       chunks.push(current);

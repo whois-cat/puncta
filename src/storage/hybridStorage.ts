@@ -1,5 +1,4 @@
 import {
-  MAX_NOTE_TABS,
   type AppSettings,
   type BookmarkGroup,
   type CanvasTone,
@@ -43,6 +42,8 @@ const SYNC_DEBOUNCE_MS = 1500;
 const MAX_NOTE_TITLE_LENGTH = 80;
 const MAX_ZEN_ANCHOR_LENGTH = 240;
 const SYNC_MAX_ITEMS = 512;
+const MAX_IMPORTED_NOTES = 50;
+const MAX_TOMBSTONES = 50;
 
 const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const VALID_THEMES = new Set<ThemeMode>(['light', 'dark', 'system']);
@@ -111,11 +112,46 @@ function isValidNoteIdLength(id: string): boolean {
   return id.length > 0 && id.length <= MAX_NOTE_ID_LENGTH;
 }
 
-function sanitizeSettings(
-  raw: unknown,
-  fallbackActiveNoteId: string,
-  validNoteIds?: Set<string>
-): AppSettings {
+function sanitizeTombstones(raw: unknown): Record<string, number> {
+  if (!isPlainObject(raw)) return {};
+  const entries = Object.entries(raw).filter(
+    (entry): entry is [string, number] =>
+      isSafeRecordKey(entry[0]) &&
+      isValidNoteIdLength(entry[0]) &&
+      typeof entry[1] === 'number' &&
+      Number.isFinite(entry[1])
+  );
+  // Keep the newest ones: meta has to fit Chrome Sync's 8 KB per-item limit
+  return Object.fromEntries(entries.sort((a, b) => b[1] - a[1]).slice(0, MAX_TOMBSTONES));
+}
+
+function mergeTombstones(
+  a: Record<string, number> = {},
+  b: Record<string, number> = {}
+): Record<string, number> {
+  const merged = { ...a };
+  for (const [id, deletedAt] of Object.entries(b)) {
+    merged[id] = Math.max(merged[id] ?? 0, deletedAt);
+  }
+  return sanitizeTombstones(merged);
+}
+
+/** Records deletions for notes that were in `before` and are gone from `after`. */
+export function recordDeletedNotes(
+  before: MetaRecord,
+  after: ReadonlyArray<NoteMeta>,
+  now: number = Date.now()
+): Record<string, number> {
+  const remaining = new Set(after.map((n) => n.id));
+  const removed = before.notes.filter((n) => !remaining.has(n.id)).map((n) => [n.id, now]);
+  return mergeTombstones(before.deletedNotes, Object.fromEntries(removed));
+}
+
+function settingsTimestamp(meta: MetaRecord): number {
+  return meta.settingsUpdatedAt ?? meta.updatedAt;
+}
+
+function sanitizeSettings(raw: unknown): AppSettings {
   const obj = isPlainObject(raw) ? raw : {};
 
   const theme: ThemeMode =
@@ -148,17 +184,6 @@ function sanitizeSettings(
       ? (obj.zenScale as StatsScale)
       : 'year';
 
-  const rawActiveId =
-    typeof obj.activeNoteId === 'string' &&
-    isValidNoteIdLength(obj.activeNoteId) &&
-    isSafeRecordKey(obj.activeNoteId)
-      ? obj.activeNoteId
-      : fallbackActiveNoteId;
-  const activeNoteId =
-    validNoteIds && validNoteIds.size > 0 && !validNoteIds.has(rawActiveId)
-      ? fallbackActiveNoteId
-      : rawActiveId;
-
   return {
     theme,
     canvasTone,
@@ -178,11 +203,10 @@ function sanitizeSettings(
         : 'rail',
     pinnedRailSide: obj.pinnedRailSide === 'right' ? 'right' : 'left',
     pinnedGroups: sanitizeBookmarkGroups(obj.pinnedGroups),
-    hiddenFolderIds: sanitizeStringArray(obj.hiddenFolderIds),
     hideQuickSitesSection: Boolean(obj.hideQuickSitesSection),
     showBookmarkToTaskAction: Boolean(obj.showBookmarkToTaskAction),
     localOnly: Boolean(obj.localOnly),
-    activeNoteId,
+    syncPending: Boolean(obj.syncPending),
   };
 }
 
@@ -245,8 +269,12 @@ function sanitizeStatsRecord(raw: unknown, pruneByClock: boolean): StatsRecord |
   };
 }
 
+/**
+ * Starter content for a fresh install. Timestamps are 0 because nobody has edited it yet:
+ * any real note arriving later from Chrome Sync must win.
+ */
 export function createDefaultState(): PunctaState {
-  const now = Date.now();
+  const now = 0;
   const today = getLocalDateKey();
 
   const notes: NoteMeta[] = [
@@ -299,76 +327,72 @@ export function createDefaultState(): PunctaState {
     pinnedGroupsLayout: 'rail',
     pinnedRailSide: 'left',
     pinnedGroups: [],
-    hiddenFolderIds: [],
     hideQuickSitesSection: false,
     showBookmarkToTaskAction: false,
     localOnly: false,
-    activeNoteId: 'today',
+    syncPending: true,
   };
 
   const contents: Record<string, string> = {
     today: [
       '# Today',
       '',
-      '- [ ] Pick **one main thing** to finish before noon',
-      '- [ ] Run one 25-min Pomodoro sprint in `• Hide all` (`⌘.`)',
-      '- [ ] Triage quick notes from **Inbox** at the end of the day',
+      '- [ ] Pick **one main thing** and finish it before noon',
+      '- [ ] Press `⌘.` or `Ctrl+.` and try a 25-minute focus session',
+      '- [ ] Sort your **Inbox** at the end of the day',
       '- [x] Open a calm tab instead of a noisy feed',
       '',
       '---',
       '',
-      '## Quick tips',
-      '',
-      '> Keep **Today** short (1–3 real tasks). Dump stray thoughts into **Inbox** so they don’t hijack your focus.',
+      '> Keep this list short. One to three real tasks is plenty.',
       '',
       '<details>',
-      '<summary>Shortcuts & Markdown blocks</summary>',
+      '<summary>Handy shortcuts</summary>',
       '',
-      '- `/` on an empty line — insert a **divider**, **toggle**, **quote**, or **code block**',
-      '- `⌘K` — jump across all sheets, tasks, and bookmarks',
-      '- `⌘.` — open **Hide all** (Pomodoro timer + circular dot stats)',
-      '- `Alt+B` — switch between **Notes** and **Bookmarks**',
+      '- `/` on an empty line adds a task, toggle, quote, code block or divider',
+      '- `⌘K` or `Ctrl+K` searches sheets, tasks and bookmarks',
+      '- `⌘.` or `Ctrl+.` hides everything but the timer and your dots',
+      '- `Alt+B` switches between **Notes** and **Bookmarks**',
       '</details>',
     ].join('\n'),
     routine: [
       '# Daily Routine',
       '',
-      '> **Daily** is ON — completed circles reset automatically every morning with zero guilt, while your dot streak stays saved in **Hide all**.',
+      '> **Daily** is on, so these clear themselves every morning. Missed one? No big deal. Your dots stay in **Hide all**.',
       '',
-      '## Morning reset',
-      '- [x] Glass of water & stretch',
-      '- [ ] Take meds / vitamins',
-      '- [ ] Pick today’s top 1–3 tasks in **Today**',
+      '## Morning',
+      '- [ ] Glass of water and a stretch',
+      '- [ ] Meds or vitamins',
+      '- [ ] Pick one to three tasks for **Today**',
       '',
-      '## Focus & Wind-down',
-      '- [ ] 25 min single-task sprint (no tab hopping)',
-      '- [ ] Empty **Inbox** & close stray tabs',
+      '## Later',
+      '- [ ] 25 minutes on one thing, no tab hopping',
+      '- [ ] Empty the **Inbox** and close stray tabs',
     ].join('\n'),
     inbox: [
       '# Inbox',
       '',
-      '> Fast zero-friction brain dump. Park stray thoughts, errands, and links here in 2 seconds — then get right back to what you were doing.',
+      '> Something popped into your head? Drop it here and get back to work. Sort it later.',
       '',
-      '- [ ] Reply to Alex about Friday’s call',
-      '- [ ] Order coffee beans before weekend',
-      '- [ ] Check flight dates for next month',
-      '- [ ] Read that article on local-first software later',
+      '- [ ] Reply to Alex about Friday',
+      '- [ ] Order coffee beans',
+      '- [ ] Check flights for next month',
     ].join('\n'),
     ideas: [
       '# Ideas',
       '',
-      '- Park side-project sparks, drafts, and code snippets here — everything stays **100% local-first**.',
-      '- Export clean `.md` anytime from the bottom-right corner.',
+      '- Side projects, drafts and snippets live here, so they stop hijacking your day.',
+      '- Want them as files? Hit `.md` in the bottom-right corner.',
       '',
       '<details>',
-      '<summary>Weekend project scratchpad</summary>',
+      '<summary>Weekend project</summary>',
       '',
-      '1. Keep scope tiny and shippable',
-      '2. Tuck reference notes inside toggles so the page stays quiet',
+      '1. Keep it tiny',
+      '2. Ship it anyway',
       '</details>',
       '',
       '```bash',
-      '# Code blocks come with 1-click Copy',
+      '# Code blocks have a Copy button',
       'git status -sb',
       '```',
     ].join('\n'),
@@ -379,6 +403,8 @@ export function createDefaultState(): PunctaState {
       version: 1,
       notes,
       settings,
+      settingsUpdatedAt: now,
+      deletedNotes: {},
       updatedAt: now,
       writerId: TAB_WRITER_ID,
     },
@@ -405,6 +431,8 @@ export function syncThemeCache(
 
 /**
  * Checks all sheets with dailyReset=true and resets completed checkboxes when local date advances.
+ * updatedAt stays as is: a reset is not a user edit, so it must not beat newer text from
+ * another device. Every device runs the same reset after merging, so they still converge.
  */
 export function applyDailyResets(
   state: PunctaState,
@@ -412,14 +440,13 @@ export function applyDailyResets(
 ): { state: PunctaState; changedNoteIds: string[] } {
   const changedNoteIds: string[] = [];
   const nextNotes = state.meta.notes.map((note) => {
-    if (!note.dailyReset || note.lastResetDate === todayKey) {
+    if (!note.dailyReset || note.lastResetDate >= todayKey) {
       return note;
     }
     changedNoteIds.push(note.id);
     return {
       ...note,
       lastResetDate: todayKey,
-      updatedAt: Date.now(),
     };
   });
 
@@ -457,8 +484,8 @@ export function applyDailyResets(
 
 /**
  * Merges local and synced PunctaState per note using per-note updatedAt timestamps.
- * Prevents a newer remote syncState.meta.updatedAt from wiping local notes when local storage
- * has overflowed Chrome Sync's 100 KB quota or has newer per-note edits.
+ * A note present on one side only is kept unless a tombstone says it was deleted afterwards.
+ * Untouched starter notes (updatedAt 0) are dropped once the other side has notes of its own.
  */
 export function mergeStatesPerNote(
   localState: PunctaState,
@@ -476,6 +503,11 @@ export function mergeStatesPerNote(
 
   const localMetaIsNewerOrOverflow =
     localHasSyncOverflow || localState.meta.updatedAt >= syncState.meta.updatedAt;
+
+  const deletedNotes = mergeTombstones(localState.meta.deletedNotes, syncState.meta.deletedNotes);
+  const isDeleted = (note: NoteMeta) =>
+    Object.prototype.hasOwnProperty.call(deletedNotes, note.id) &&
+    deletedNotes[note.id] >= note.updatedAt;
 
   const mergedNotes: NoteMeta[] = [];
   const mergedContents: Record<string, string> = {};
@@ -499,34 +531,19 @@ export function mergeStatesPerNote(
       const useLocal =
         !syncHasContent || (localHasContent && localNote.updatedAt >= syncNote.updatedAt);
       const chosenNote = useLocal ? localNote : syncNote;
+      if (isDeleted(chosenNote)) continue;
       const chosenContent = useLocal
         ? (localHasContent ? localState.contents[id] : '')
         : (syncHasContent ? syncState.contents[id] : '');
       mergedNotes.push(chosenNote);
       mergedContents[id] = chosenContent;
-    } else if (localNote) {
-      // Keep local-only note if local overflowed sync quota, local meta is newer, or note itself is newer than sync
-      if (
-        localHasSyncOverflow ||
-        localState.meta.updatedAt >= syncState.meta.updatedAt ||
-        localNote.updatedAt > syncState.meta.updatedAt
-      ) {
-        mergedNotes.push(localNote);
-        mergedContents[id] = Object.prototype.hasOwnProperty.call(localState.contents, id)
-          ? localState.contents[id]
-          : '';
-      }
-    } else if (syncNote) {
-      // Include sync-only note if sync meta is newer or the note itself is newer than local
-      if (
-        syncState.meta.updatedAt > localState.meta.updatedAt ||
-        syncNote.updatedAt > localState.meta.updatedAt
-      ) {
-        mergedNotes.push(syncNote);
-        mergedContents[id] = Object.prototype.hasOwnProperty.call(syncState.contents, id)
-          ? syncState.contents[id]
-          : '';
-      }
+    } else {
+      const source = localNote ? localState : syncState;
+      // Without content the note is still arriving; it joins once its chunks are complete
+      if (!Object.prototype.hasOwnProperty.call(source.contents, id)) continue;
+      if (candidate.updatedAt === 0 || isDeleted(candidate)) continue;
+      mergedNotes.push(candidate);
+      mergedContents[id] = source.contents[id];
     }
   }
 
@@ -542,28 +559,53 @@ export function mergeStatesPerNote(
   }
 
   const normalizedNotes = mergedNotes.map((note, idx) => ({ ...note, order: idx }));
-  const validIds = new Set(normalizedNotes.map((n) => n.id));
-  const baseSettings = localMetaIsNewerOrOverflow
-    ? localState.meta.settings
-    : syncState.meta.settings;
-
-  const settings = sanitizeSettings(
-    baseSettings,
-    normalizedNotes[0]?.id ?? 'today',
-    validIds
-  );
+  const settingsSource =
+    settingsTimestamp(localState.meta) >= settingsTimestamp(syncState.meta) ? localState : syncState;
 
   return {
     meta: {
       version: 1,
       notes: normalizedNotes,
-      settings,
+      settings: sanitizeSettings(settingsSource.meta.settings),
+      settingsUpdatedAt: settingsTimestamp(settingsSource.meta),
+      deletedNotes,
       updatedAt: Math.max(localState.meta.updatedAt, syncState.meta.updatedAt),
       writerId: localMetaIsNewerOrOverflow ? localState.meta.writerId : syncState.meta.writerId,
     },
     contents: mergedContents,
     stats: mergeStatsRecords(localState.stats, syncState.stats),
   };
+}
+
+/**
+ * Chrome bookmark ids are local to a profile, and Local-only mode is a per-device choice,
+ * so these settings never travel through Chrome Sync. Data already in Chrome Sync means the
+ * user agreed to it on another device, so there is nothing left to ask here.
+ */
+function withDeviceSettings(state: PunctaState, device?: AppSettings): PunctaState {
+  return {
+    ...state,
+    meta: {
+      ...state.meta,
+      settings: {
+        ...state.meta.settings,
+        pinnedPageIds: device?.pinnedPageIds ?? [],
+        pinnedGroups: device?.pinnedGroups ?? [],
+        localOnly: device?.localOnly ?? false,
+        syncPending: false,
+      },
+    },
+  };
+}
+
+/** Merges a Chrome Sync snapshot into this device's state, then applies any due daily reset. */
+export function mergeRemoteState(
+  local: PunctaState,
+  remote: PunctaState,
+  localHasSyncOverflow: boolean
+): PunctaState {
+  const merged = mergeStatesPerNote(local, remote, localHasSyncOverflow);
+  return applyDailyResets(withDeviceSettings(merged, local.meta.settings)).state;
 }
 
 /**
@@ -619,7 +661,7 @@ export function parseFullBackupJson(raw: string): PunctaState | null {
   if (!isPlainObject(rawMeta.settings)) return null;
   if (!isPlainObject(rawContents) || hasForbiddenOwnKey(rawContents)) return null;
 
-  const rawNotes = rawMeta.notes.slice(0, MAX_NOTE_TABS);
+  const rawNotes = rawMeta.notes.slice(0, MAX_IMPORTED_NOTES);
   const notes: NoteMeta[] = [];
   const seenIds = new Set<string>();
   for (let i = 0; i < rawNotes.length; i += 1) {
@@ -647,7 +689,7 @@ export function parseFullBackupJson(raw: string): PunctaState | null {
   const stats = sanitizeStatsRecord(rawStats, false);
   if (!stats) return null;
 
-  const settings = sanitizeSettings(rawMeta.settings, notes[0].id, seenIds);
+  const settings = sanitizeSettings(rawMeta.settings);
   const updatedAt =
     typeof rawMeta.updatedAt === 'number' && Number.isFinite(rawMeta.updatedAt)
       ? rawMeta.updatedAt
@@ -707,7 +749,7 @@ function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | nul
     return null;
   }
 
-  const settings = sanitizeSettings(rawMeta.settings, hydratedNotes[0].id, seenIds);
+  const settings = sanitizeSettings(rawMeta.settings);
   const updatedAt =
     typeof rawMeta.updatedAt === 'number' && Number.isFinite(rawMeta.updatedAt)
       ? rawMeta.updatedAt
@@ -719,6 +761,11 @@ function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | nul
     version: 1,
     notes: hydratedNotes,
     settings,
+    settingsUpdatedAt:
+      typeof rawMeta.settingsUpdatedAt === 'number' && Number.isFinite(rawMeta.settingsUpdatedAt)
+        ? rawMeta.settingsUpdatedAt
+        : updatedAt,
+    deletedNotes: sanitizeTombstones(rawMeta.deletedNotes),
     updatedAt,
     writerId,
   };
@@ -729,8 +776,10 @@ function hydrateFromFlatStorage(raw: Record<string, unknown>): PunctaState | nul
 }
 
 function flattenStateToStorage(state: PunctaState): Record<string, unknown> {
+  // Always sign with this tab's id: a merged state may carry another writer's id, and that
+  // writer would then skip the update as its own
   const flat: Record<string, unknown> = {
-    [META_STORAGE_KEY]: state.meta,
+    [META_STORAGE_KEY]: { ...state.meta, writerId: TAB_WRITER_ID },
     [STATS_STORAGE_KEY]: state.stats,
   };
   for (const note of state.meta.notes) {
@@ -742,7 +791,7 @@ function flattenStateToStorage(state: PunctaState): Record<string, unknown> {
       note.id,
       content,
       note.updatedAt,
-      state.meta.writerId
+      TAB_WRITER_ID
     );
     Object.assign(flat, chunks);
   }
@@ -836,10 +885,10 @@ export class HybridStorageManager {
     let chosen: PunctaState;
     let shouldPersistLocal = false;
     if (localState && syncState) {
-      chosen = mergeStatesPerNote(localState, syncState, this.syncOverflow);
-      shouldPersistLocal = true;
+      chosen = mergeRemoteState(localState, syncState, this.syncOverflow);
+      shouldPersistLocal = this.bringsChanges(localState, chosen);
     } else if (syncState) {
-      chosen = syncState;
+      chosen = withDeviceSettings(syncState);
       shouldPersistLocal = true;
     } else if (localState) {
       chosen = localState;
@@ -869,7 +918,11 @@ export class HybridStorageManager {
       return state;
     }
 
-    if (!syncState || changedNoteIds.length > 0 || this.syncOverflow) {
+    // Starter content stays off Chrome Sync: the real notes may simply not have arrived yet
+    const hasUnsyncedChanges = syncState
+      ? this.bringsChanges(syncState, state)
+      : localState !== null && localState.meta.updatedAt > 0;
+    if (hasUnsyncedChanges || this.syncOverflow || state.meta.settings.syncPending) {
       await this.flushToChromeSync(state);
     } else {
       this.emitStatus({
@@ -916,25 +969,16 @@ export class HybridStorageManager {
 
         if (this.latestState) {
           // Merge per note for both sync and local changes so concurrent edits across tabs never clobber different sheets
-          const merged = mergeStatesPerNote(
-            this.latestState,
-            hydrated,
-            areaName === 'sync' ? this.syncOverflow : false
-          );
-          if (
-            merged.meta.updatedAt > this.latestState.meta.updatedAt ||
-            this.hasStateDiff(this.latestState, merged)
-          ) {
-            this.latestState = merged;
-            syncThemeCache(merged.meta.settings);
-            if (areaName === 'sync') {
-              void this.flushToLocal(merged);
-            }
-            this.onRemoteUpdate?.(merged);
+          if (areaName === 'sync') {
+            this.adoptRemoteState(hydrated);
+          } else {
+            this.adoptMergedState(mergeStatesPerNote(this.latestState, hydrated, false));
           }
           return;
         }
 
+        // Still loading: load() reads both areas itself
+        if (areaName === 'sync') return;
         this.latestState = hydrated;
         syncThemeCache(hydrated.meta.settings);
         this.onRemoteUpdate?.(hydrated);
@@ -968,6 +1012,22 @@ export class HybridStorageManager {
         }
       };
       document.addEventListener('visibilitychange', this.visibilityListener);
+    }
+  }
+
+  /** Takes a merged state if it brings anything new. Returns whether it did. */
+  private adoptMergedState(merged: PunctaState): boolean {
+    if (this.latestState && !this.bringsChanges(this.latestState, merged)) return false;
+    this.latestState = merged;
+    syncThemeCache(merged.meta.settings);
+    this.onRemoteUpdate?.(merged);
+    return true;
+  }
+
+  private adoptRemoteState(remote: PunctaState): void {
+    if (!this.latestState) return;
+    if (this.adoptMergedState(mergeRemoteState(this.latestState, remote, this.syncOverflow))) {
+      void this.flushToLocal(this.latestState);
     }
   }
 
@@ -1021,10 +1081,12 @@ export class HybridStorageManager {
   }
 
   scheduleSave(nextState: PunctaState): void {
+    const settingsChanged = nextState.meta.settings !== this.latestState?.meta.settings;
     const stamped: PunctaState = {
       ...nextState,
       meta: {
         ...nextState.meta,
+        settingsUpdatedAt: settingsChanged ? Date.now() : settingsTimestamp(nextState.meta),
         updatedAt: Date.now(),
         writerId: TAB_WRITER_ID,
       },
@@ -1108,19 +1170,53 @@ export class HybridStorageManager {
   private flushToChromeSync(state: PunctaState): Promise<void> {
     return this.enqueueSyncWrite(async () => {
       if (!hasChromeStorage()) return;
-      const flat = flattenStateToStorage(state);
-      const bytesUsed = estimateTotalBytes(flat);
 
       if (state.meta.settings.localOnly) {
         this.emitStatus({
           state: 'local-only',
-          bytesUsed,
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
           quotaBytes: SYNC_QUOTA_BYTES,
           message: 'Local-only mode (Chrome Sync disabled)',
         });
         return;
       }
 
+      if (state.meta.settings.syncPending) {
+        this.emitStatus({
+          state: 'local-only',
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
+          quotaBytes: SYNC_QUOTA_BYTES,
+          message: 'Saved on this device. Syncing starts once you agree to it',
+        });
+        return;
+      }
+
+      // Read before write: another device may have changed notes this one has not seen yet
+      const existing = await chrome.storage.sync.get(null).catch(() => null);
+      if (!existing) {
+        this.emitStatus({
+          state: 'local-only',
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
+          quotaBytes: SYNC_QUOTA_BYTES,
+          message: 'Saved on this device. Chrome Sync is paused and will retry',
+        });
+        return;
+      }
+      const remote = hydrateFromFlatStorage(existing);
+      if (!remote && state.meta.notes.every((n) => n.updatedAt === 0)) {
+        // Only starter content so far: the real notes may simply not have arrived yet
+        this.emitStatus({
+          state: 'synced',
+          bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
+          quotaBytes: SYNC_QUOTA_BYTES,
+        });
+        return;
+      }
+      const outgoing = remote ? mergeRemoteState(state, remote, this.syncOverflow) : state;
+      if (remote) this.adoptRemoteState(remote);
+
+      const flat = flattenStateToStorage(withDeviceSettings(outgoing));
+      const bytesUsed = estimateTotalBytes(flat);
       const flatEntries = Object.entries(flat);
       const exceedsItemBytes = flatEntries.some(
         ([k, v]) => estimateItemBytes(k, v) > SYNC_ITEM_MAX_BYTES
@@ -1134,17 +1230,16 @@ export class HybridStorageManager {
           bytesUsed,
           quotaBytes: SYNC_QUOTA_BYTES,
           message: exceedsItemBytes
-            ? 'Chrome Sync per-item 8 KB limit reached. Saved locally — export .md to archive old notes.'
+            ? 'Too much for one Chrome Sync item. Saved on this device only'
             : exceedsKeyCount
-              ? 'Chrome Sync 512-item limit reached. Saved locally — export .md to archive old notes.'
-              : 'Chrome Sync 100 KB limit reached. Saved locally — export .md to archive old notes.',
+              ? 'Chrome Sync is out of slots. Saved on this device only'
+              : 'Chrome Sync is full (100 KB). Saved on this device. Export old notes to free up space',
         });
         return;
       }
 
       try {
-        const existing = await chrome.storage.sync.get(null);
-        const staleKeys = this.collectStaleKeys(state, Object.keys(existing));
+        const staleKeys = this.collectStaleKeys(outgoing, Object.keys(existing));
         // Write new chunks BEFORE removing stale keys so a failed set() never leaves meta pointing to missing chunks.
         // If set() hits transient quota while shrinking, remove stale keys and retry once.
         try {
@@ -1183,7 +1278,7 @@ export class HybridStorageManager {
           state: 'local-only',
           bytesUsed,
           quotaBytes: SYNC_QUOTA_BYTES,
-          message: 'Saved locally (Chrome Sync paused temporarily)',
+          message: 'Saved on this device. Chrome Sync is paused and will retry',
         });
       }
     });
@@ -1207,15 +1302,28 @@ export class HybridStorageManager {
       stale.push(...findStaleChunkKeys(note.id, existingKeys, Object.keys(chunks).length));
     }
 
-    // Remove chunks belonging to deleted notes
+    // Remove chunks only of notes known to be deleted; an unknown note may still be arriving
+    const deletedNotes = state.meta.deletedNotes ?? {};
     for (const key of existingKeys) {
       const parsed = parseNoteChunkKey(key);
-      if (parsed && !activeIds.has(parsed.noteId)) {
+      if (
+        parsed &&
+        !activeIds.has(parsed.noteId) &&
+        Object.prototype.hasOwnProperty.call(deletedNotes, parsed.noteId)
+      ) {
         stale.push(key);
       }
     }
 
     return stale;
+  }
+
+  private bringsChanges(base: PunctaState, next: PunctaState): boolean {
+    return (
+      next.meta.updatedAt > base.meta.updatedAt ||
+      settingsTimestamp(next.meta) > settingsTimestamp(base.meta) ||
+      this.hasStateDiff(base, next)
+    );
   }
 
   private hasStateDiff(prev: PunctaState, next: PunctaState): boolean {
