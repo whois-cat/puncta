@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.1.2
+
+### Fixed
+
+- Two devices, or two tabs, saving different sheets at the same moment keep both edits.
+- An older copy of a sheet never replaces a newer one that is still arriving from Chrome Sync, no matter how long it takes.
+- Turning on Local-only mode also cancels a retry after a failed sync.
+- The timer alert shows up even when Chrome's own alarm is late, for example after sleep.
+
+### Changed
+
+- Automatic grouping of pinned bookmarks uses fewer categories. Groups you already have stay as they are.
+
 ## 1.1.1
 
 Mostly about one thing: your notes stay yours, on every device.

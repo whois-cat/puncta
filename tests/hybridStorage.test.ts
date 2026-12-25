@@ -377,7 +377,7 @@ describe('sync integrity regressions', () => {
     expect(merged.contents.routine).toBe('- [x] done today');
   });
 
-  it('protects freshly arriving chunks without blocking other healthy sheets, and heals stale corrupt notes', async () => {
+  it('protects arriving chunks without blocking other healthy sheets', async () => {
     const now = Date.now();
     const localInit = userState('local v2', now - 2000);
     local.replace(flat(localInit));
@@ -399,12 +399,6 @@ describe('sync integrity regressions', () => {
     expect(sync.note('today')).toBe('old v1 today');
     // Meanwhile healthy sheet "ideas" WAS synced immediately without being blocked by "today"
     expect(sync.note('ideas')).toBe('local v2 ideas');
-
-    // After the 60s grace window passes without missing chunks arriving, next edit heals cloud "today"
-    await vi.advanceTimersByTimeAsync(65_000);
-    tab.manager.scheduleSave(edit(tab.state, 'ideas', 'second edit'));
-    await settle();
-    expect(sync.note('today')).toBe('local v2 today');
   });
 
   it('protects a single arriving sheet even when zero cloud sheets are complete', async () => {
@@ -552,31 +546,46 @@ describe('sync integrity regressions', () => {
       }
     );
 
-    it('waits from the moment the gap is first seen, across tabs, not from the edit time', async () => {
+    it('an older local copy never replaces a newer revision, however long it takes to arrive', async () => {
       const base = userState('old', Date.now() - 10 * HOUR);
       local.replace(flat(base));
       sync.replace(flat(base));
-      const tab = await openTab();
-
-      // Edited two hours ago elsewhere; only the metadata has reached this device
       const editedAt = Date.now() - 2 * HOUR;
       const meta = structuredClone(base.meta);
       meta.updatedAt = editedAt;
       meta.notes[0].updatedAt = editedAt;
       sync.replace({ ...(await sync.get()), meta_v1: meta });
 
-      const cloudRevision = () => sync.meta().notes.find((n) => n.id === 'today')?.updatedAt;
-      tab.manager.scheduleSave(edit(tab.state, 'ideas', 'another sheet'));
-      await settle();
-      expect(sync.note('ideas')).toBe('another sheet');
-      expect(cloudRevision()).toBe(editedAt);
+      for (let i = 0; i < 3; i += 1) {
+        const tab = await openTab();
+        tab.manager.scheduleSave(edit(tab.state, 'ideas', `edit ${i}`));
+        await vi.advanceTimersByTimeAsync(HOUR);
+        expect(sync.note('ideas')).toBe(`edit ${i}`);
+        expect(sync.meta().notes.find((n) => n.id === 'today')?.updatedAt).toBe(editedAt);
+      }
 
-      // A tab opened after the wait continues the same countdown and repairs the note
+      sync.replace({
+        ...(await sync.get()),
+        note_today_0: { c: 1, i: 0, u: editedAt, w: 'x', d: 'arrived at last' },
+      });
+      await settle();
+      expect((await openTab()).state.contents.today).toBe('arrived at last');
+    });
+
+    it('a device holding the same revision repairs a broken note after a minute, across tabs', async () => {
+      const mine = userState('mine', Date.now() - 10 * HOUR);
+      local.replace(flat(mine));
+      const broken = flat(mine);
+      delete broken.note_today_0;
+      sync.replace(broken);
+
+      await openTab();
+      await settle();
+      expect(sync.note('today')).toBeUndefined();
       await vi.advanceTimersByTimeAsync(65_000);
       await openTab();
       await settle();
-      expect(cloudRevision()).toBe(base.meta.notes[0].updatedAt);
-      expect(sync.note('today')).toBe('old today');
+      expect(sync.note('today')).toBe('mine today');
     });
   });
 
@@ -662,5 +671,144 @@ describe('restoring a backup', () => {
     const note = mergeRemoteState(restored, cloud, false).meta.notes[0];
     expect(note.title).toBe('Old name');
     expect(note.dailyReset).toBe(false);
+  });
+});
+
+describe('writers that have not seen each other yet', () => {
+  /** A separate copy of the module, so every tab or device signs with its own writer id. */
+  async function openWriter(area = local) {
+    vi.resetModules();
+    const module = await import('../src/storage/hybridStorage');
+    const own = listeners;
+    listeners = [];
+    vi.stubGlobal('chrome', { storage: { local: area, sync, onChanged: {
+      addListener: (l: Listener) => own.push(l), removeListener: () => {},
+    } } });
+    const writer = { state: null as unknown as PunctaState, manager: null as unknown as HybridStorageManager };
+    writer.manager = new module.HybridStorageManager({
+      onRemoteUpdate: (state) => { writer.state = state; },
+    });
+    writer.manager.subscribe();
+    listeners = own;
+    writer.state = await writer.manager.load();
+    return writer;
+  }
+
+  it('two tabs closed right after editing different sheets keep both edits', async () => {
+    const mine = userState('mine', Date.now() - HOUR);
+    mine.meta.settings.localOnly = true;
+    local.replace(flat(mine));
+    const first = await openWriter();
+    const second = await openWriter();
+    listeners = [];
+
+    first.manager.scheduleSave(edit(first.state, 'today', 'first tab'));
+    second.manager.scheduleSave(edit(second.state, 'inbox', 'second tab'));
+    first.manager.flushNow();
+    second.manager.flushNow();
+    await settle();
+
+    const { state } = await openWriter();
+    expect(state.contents.today).toBe('first tab');
+    expect(state.contents.inbox).toBe('second tab');
+  });
+
+  it('keeps the longer text when the other tab still remembers a shorter one', async () => {
+    const mine = userState('mine', Date.now() - HOUR);
+    mine.meta.settings.localOnly = true;
+    local.replace(flat(mine));
+    const first = await openWriter();
+    const second = await openWriter();
+    listeners = [];
+
+    const long = 'long '.repeat(3000);
+    first.manager.scheduleSave(edit(first.state, 'today', long));
+    second.manager.scheduleSave(edit(second.state, 'inbox', 'second tab'));
+    await settle();
+    expect((await openWriter()).state.contents.today).toBe(long);
+  });
+
+  it('two devices writing from the same cloud snapshot keep both edits for a new device', async () => {
+    const base = userState('old', Date.now() - HOUR);
+    const areaA = fakeArea('a');
+    const areaB = fakeArea('b');
+    for (const area of [areaA, areaB, sync]) area.replace(flat(base));
+    const a = await openWriter(areaA);
+    const b = await openWriter(areaB);
+    listeners = [];
+
+    const snapshot = await sync.get();
+    sync.get.mockResolvedValueOnce(structuredClone(snapshot));
+    sync.get.mockResolvedValueOnce(structuredClone(snapshot));
+    a.manager.scheduleSave(edit(a.state, 'today', 'from A'));
+    b.manager.scheduleSave(edit(b.state, 'inbox', 'from B'));
+    await settle();
+
+    const fresh = await openWriter(fakeArea('c'));
+    expect(fresh.state.contents.today).toBe('from A');
+    expect(fresh.state.contents.inbox).toBe('from B');
+  });
+
+  it('does not clear tasks checked today when the metadata was written by a device behind', async () => {
+    const cloud = userState('n', Date.now() - 48 * HOUR);
+    cloud.meta.notes[0].dailyReset = true;
+    cloud.meta.notes[0].lastResetDate = '2026-12-23';
+    sync.replace({
+      ...flat(cloud),
+      note_today_0: { c: 1, i: 0, u: Date.now() - HOUR, w: 'x', d: '- [x] done today' },
+    });
+    expect((await openTab()).state.contents.today).toBe('- [x] done today');
+  });
+
+  it('puts back a sheet that another device wrote over in the cloud list, and then stays quiet', async () => {
+    const base = userState('n', Date.now() - HOUR);
+    local.replace(flat(base));
+    sync.replace(flat(base));
+    const tab = await openTab();
+    await settle();
+
+    const added: NoteMeta = { ...base.meta.notes[0], id: 'extra', title: 'Extra', updatedAt: Date.now() };
+    tab.manager.scheduleSave({
+      ...tab.state,
+      meta: { ...tab.state.meta, notes: [...tab.state.meta.notes, added] },
+      contents: { ...tab.state.contents, extra: 'new sheet' },
+    });
+    await settle();
+    expect(sync.meta().notes.map((n) => n.id)).toContain('extra');
+
+    sync.replace({ ...(await sync.get()), meta_v1: { ...base.meta, updatedAt: Date.now() } });
+    await settle();
+    expect(sync.meta().notes.map((n) => n.id)).toContain('extra');
+
+    sync.set.mockClear();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('does not retry a failed write once Local-only is on', async () => {
+    const mine = userState('mine', Date.now() - HOUR);
+    const seeded: Store = {
+      ...flat(mine),
+      ...buildNoteChunkRecords('today', 'A'.repeat(12_000), mine.meta.updatedAt, 'other-device'),
+    };
+    local.replace(seeded);
+    sync.replace(seeded);
+    const tab = await openTab();
+    await settle();
+
+    sync.set.mockClear();
+    sync.remove.mockClear();
+    let fail!: (err: Error) => void;
+    sync.set.mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+    tab.manager.scheduleSave(edit(tab.state, 'today', 'short'));
+    await vi.advanceTimersByTimeAsync(1600);
+    tab.manager.scheduleSave({
+      ...tab.state,
+      meta: { ...tab.state.meta, settings: { ...tab.state.meta.settings, localOnly: true } },
+    });
+    fail(new Error('Resource::kQuotaBytes quota exceeded'));
+    await settle();
+    expect(sync.set).toHaveBeenCalledTimes(1);
+    expect(sync.remove).not.toHaveBeenCalled();
   });
 });

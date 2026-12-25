@@ -156,14 +156,6 @@ interface StarterRule {
 /** 100% offline local URL + title heuristic for optional 1-click starter groups. */
 const STARTER_RULES: readonly StarterRule[] = [
   {
-    id: 'pg_ai',
-    name: 'AI',
-    match: (host, _path, title) =>
-      /(^|\.)(chatgpt\.com|openai\.com|claude\.ai|anthropic\.com|gemini\.google\.com|perplexity\.ai|poe\.com|aistudio\.google\.com|grok\.com|deepseek\.com|huggingface\.co|midjourney\.com)$/i.test(
-        host
-      ) || /\b(chatgpt|claude|gemini|perplexity|deepseek|copilot)\b/i.test(title),
-  },
-  {
     id: 'pg_mail',
     name: 'Mail',
     match: (host, _path, title) =>

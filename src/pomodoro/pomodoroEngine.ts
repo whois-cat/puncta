@@ -16,6 +16,7 @@ const DEFAULT_BREAK_MIN = 5;
 const MIN_DURATION = 1;
 const MAX_FOCUS = 180;
 const MAX_BREAK = 60;
+const LATE_ALERT_MAX_MS = 10 * 60_000;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const g = globalThis as any;
@@ -187,8 +188,15 @@ export async function loadPomodoroState(): Promise<PomodoroState> {
     now >= state.endTimeMs + graceMs &&
     state.lastCompletedEndTimeMs !== state.endTimeMs
   ) {
+    const finished = state;
     state = completePomodoroPhase(state, now);
     await savePomodoroState(state);
+    // Saving cleared an alarm that may not have fired yet, so alert from here. Much later than
+    // that, Chrome was most likely closed and the alert would only confuse.
+    if (finished.notificationsEnabled && now - finished.endTimeMs! < LATE_ALERT_MAX_MS) {
+      const nextMinutes = state.mode === 'focus' ? state.focusMinutes : state.breakMinutes;
+      void firePomodoroNotification(finished.mode, nextMinutes, finished.endTimeMs);
+    }
   }
   return state;
 }

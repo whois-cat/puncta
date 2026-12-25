@@ -8,6 +8,7 @@ import {
   firePomodoroNotification,
   formatTimerMs,
   getEffectiveRemainingMs,
+  loadPomodoroState,
   requestNotificationsPermissionDetailed,
   savePomodoroState,
 } from '../src/pomodoro/pomodoroEngine';
@@ -157,6 +158,34 @@ describe('chrome extension Pomodoro reliability', () => {
     expect(createMock).toHaveBeenCalledTimes(1);
     expect(createMock.mock.calls[0][0]).toBe('puncta_pomodoro_done_1766400000000');
     expect(createMock.mock.calls[0][1].iconUrl).toBe('chrome-extension://abc/icons/icon128.png');
+  });
+
+  it.each([
+    ['leaves a fresh deadline to the alarm', 500, 'running', 0],
+    ['alerts itself when the alarm is late', 6_000, 'idle', 1],
+    ['stays silent about a timer from hours ago', 5 * 3_600_000, 'idle', 0],
+  ])('opening a tab %s', async (_name, late, status, alerts) => {
+    const endTimeMs = Date.now() - late;
+    const saved = {
+      ...createDefaultPomodoroState(),
+      status: 'running',
+      endTimeMs,
+      notificationsEnabled: true,
+    };
+    const create = vi.fn((_id, _opts, cb) => cb?.('id'));
+    g.chrome = {
+      runtime: { getURL: (p: string) => p },
+      alarms: { clear: vi.fn(async () => true), create: vi.fn() },
+      permissions: { contains: vi.fn((_req, cb) => cb(true)) },
+      notifications: { create },
+      storage: { local: { get: async () => ({ [POMODORO_STORAGE_KEY]: saved }), set: vi.fn() } },
+    };
+
+    expect((await loadPomodoroState()).status).toBe(status);
+    await Promise.resolve();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(create).toHaveBeenCalledTimes(alerts);
+    if (alerts) expect(create.mock.calls[0][0]).toBe(`puncta_pomodoro_done_${endTimeMs}`);
   });
 
   it('surfaces chrome.runtime.lastError in requestNotificationsPermissionDetailed', async () => {
