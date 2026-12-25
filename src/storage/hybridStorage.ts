@@ -150,6 +150,37 @@ export function recordDeletedNotes(
   return mergeTombstones(before.deletedNotes, Object.fromEntries(removed));
 }
 
+/**
+ * Turns a parsed backup into the current state. Restoring is an edit made now, names and Daily
+ * switches included; otherwise newer copies in other tabs or devices would undo it.
+ */
+export function restoreBackup(
+  current: PunctaState,
+  backup: PunctaState,
+  now: number = Date.now()
+): PunctaState {
+  return {
+    meta: {
+      ...backup.meta,
+      notes: backup.meta.notes.map((n) => ({ ...n, updatedAt: now, titleUpdatedAt: now })),
+      settings: {
+        ...backup.meta.settings,
+        localOnly: current.meta.settings.localOnly,
+        syncPending: current.meta.settings.syncPending,
+      },
+      deletedNotes: recordDeletedNotes(current.meta, backup.meta.notes, now - 1),
+      updatedAt: now,
+      writerId: TAB_WRITER_ID,
+    },
+    contents: backup.contents,
+    stats: {
+      ...backup.stats,
+      updatedAt: now,
+      writerId: TAB_WRITER_ID,
+    },
+  };
+}
+
 function settingsTimestamp(meta: MetaRecord): number {
   return meta.settingsUpdatedAt ?? meta.updatedAt;
 }
@@ -909,6 +940,7 @@ export class HybridStorageManager {
   private syncWriteQueue: Promise<void> = Promise.resolve();
   private onRemoteUpdate?: (state: PunctaState) => void;
   private onSyncStatus?: (status: SyncStatus) => void;
+  private onLocalSaveFailed?: (failed: boolean) => void;
   private chromeListener:
     | ((changes: Record<string, chrome.storage.StorageChange>, areaName: string) => void)
     | null = null;
@@ -919,9 +951,11 @@ export class HybridStorageManager {
   constructor(callbacks?: {
     onRemoteUpdate?: (state: PunctaState) => void;
     onSyncStatus?: (status: SyncStatus) => void;
+    onLocalSaveFailed?: (failed: boolean) => void;
   }) {
     this.onRemoteUpdate = callbacks?.onRemoteUpdate;
     this.onSyncStatus = callbacks?.onSyncStatus;
+    this.onLocalSaveFailed = callbacks?.onLocalSaveFailed;
   }
 
   private enqueueLocalWrite(task: () => Promise<void>): Promise<void> {
@@ -1163,7 +1197,10 @@ export class HybridStorageManager {
     if (hadPendingLocal) {
       if (hasChromeStorage()) {
         // Dispatch chrome.storage.local.set immediately on tab hide/close so the latest edit isn't dropped behind an async get()
-        void chrome.storage.local.set(flattenStateToStorage(state));
+        chrome.storage.local.set(flattenStateToStorage(state)).then(
+          () => this.onLocalSaveFailed?.(false),
+          () => this.onLocalSaveFailed?.(true)
+        );
       } else {
         this.saveImmediateFallback(state);
       }
@@ -1249,6 +1286,11 @@ export class HybridStorageManager {
     }
   }
 
+  async retryLocalSave(): Promise<void> {
+    if (this.latestState) await this.flushToLocal(this.latestState);
+  }
+
+  /** Never rejects: a failed write is reported so the UI can warn, and the state stays in memory. */
   private flushToLocal(state: PunctaState): Promise<void> {
     return this.enqueueLocalWrite(async () => {
       if (!hasChromeStorage()) {
@@ -1262,15 +1304,16 @@ export class HybridStorageManager {
       const flat = flattenStateToStorage(state);
       // Write new chunks first so an interrupted write never leaves meta pointing to deleted chunks
       await chrome.storage.local.set(flat);
+      this.onLocalSaveFailed?.(false);
       if (this.latestState && this.latestState.meta.updatedAt > state.meta.updatedAt) {
         return;
       }
-      const existing = await chrome.storage.local.get(null);
+      const existing = await chrome.storage.local.get(null).catch(() => ({}));
       const staleKeys = this.collectStaleKeys(state, Object.keys(existing));
       if (staleKeys.length > 0) {
-        await chrome.storage.local.remove(staleKeys);
+        await chrome.storage.local.remove(staleKeys).catch(() => {});
       }
-    });
+    }).catch(() => this.onLocalSaveFailed?.(true));
   }
 
   private setSyncOverflowFlag(overflow: boolean): Promise<void> {
@@ -1282,7 +1325,7 @@ export class HybridStorageManager {
       } else {
         await chrome.storage.local.remove(SYNC_OVERFLOW_STORAGE_KEY);
       }
-    });
+    }).catch(() => {});
   }
 
   private flushToChromeSync(state: PunctaState): Promise<void> {

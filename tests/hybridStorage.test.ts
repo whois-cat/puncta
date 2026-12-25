@@ -6,6 +6,7 @@ import {
   mergeRemoteState,
   mergeStatesPerNote,
   recordDeletedNotes,
+  restoreBackup,
 } from '../src/storage/hybridStorage';
 import { buildNoteChunkRecords } from '../src/storage/syncChunker';
 import type { NoteMeta, PunctaState } from '../src/types';
@@ -601,5 +602,65 @@ describe('sync integrity regressions', () => {
       expect(merged.meta.notes[0].lastResetDate).toBe('2026-12-24');
       expect(merged.contents.today).toBe('- [x] done today');
     }
+  });
+});
+
+describe('storage failures', () => {
+  it('opens the notes and reports the problem when they cannot be written', async () => {
+    const mine = userState('mine', Date.now() - 48 * HOUR);
+    mine.meta.notes[0].dailyReset = true;
+    mine.meta.notes[0].lastResetDate = '2026-12-01';
+    mine.meta.settings.localOnly = true;
+    local.replace(flat(mine));
+    local.set.mockRejectedValue(new Error('disk full'));
+
+    const failures: boolean[] = [];
+    const manager = new HybridStorageManager({ onLocalSaveFailed: (f) => failures.push(f) });
+    manager.subscribe();
+    const state = await manager.load();
+    expect(state.contents.ideas).toBe('mine ideas');
+    expect(failures.at(-1)).toBe(true);
+
+    manager.scheduleSave(edit(state, 'ideas', 'typed while the disk was full'));
+    await settle();
+    expect(failures.at(-1)).toBe(true);
+
+    local.set.mockImplementation(async (items: Store) =>
+      local.replace({ ...(await local.get()), ...items })
+    );
+    await manager.retryLocalSave();
+    expect(failures.at(-1)).toBe(false);
+    expect(local.note('ideas')).toBe('typed while the disk was full');
+  });
+
+  it('reports a failed save on tab close', async () => {
+    local.replace(flat(userState('mine', Date.now() - HOUR)));
+    const failures: boolean[] = [];
+    const manager = new HybridStorageManager({ onLocalSaveFailed: (f) => failures.push(f) });
+    const state = await manager.load();
+    local.set.mockRejectedValue(new Error('disk full'));
+    manager.scheduleSave(edit(state, 'ideas', 'last words'));
+    manager.flushNow();
+    await settle();
+    expect(failures.at(-1)).toBe(true);
+  });
+});
+
+describe('restoring a backup', () => {
+  it('keeps its sheet names and Daily switches over newer ones in the cloud', () => {
+    const backup = userState('backup', Date.now() - 48 * HOUR);
+    backup.meta.notes[0].title = 'Old name';
+
+    const cloud = userState('cloud', Date.now() - HOUR);
+    cloud.meta.notes[0].title = 'Renamed later';
+    cloud.meta.notes[0].dailyReset = true;
+    cloud.meta.notes[0].titleUpdatedAt = Date.now() - HOUR;
+    cloud.meta.settings.localOnly = true;
+
+    const restored = restoreBackup(cloud, backup);
+    expect(restored.meta.settings.localOnly).toBe(true);
+    const note = mergeRemoteState(restored, cloud, false).meta.notes[0];
+    expect(note.title).toBe('Old name');
+    expect(note.dailyReset).toBe(false);
   });
 });
