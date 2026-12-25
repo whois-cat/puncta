@@ -1,8 +1,8 @@
 <div align="center">
   <img src="public/icons/icon128.png" width="76" height="76" alt="Puncta icon" />
-  <h1>puncta</h1>
-  <p><strong>close the 47 mental tabs.</strong><br/>
-  a quiet new tab for loud brains. I have ADHD and built it for my own impulses first.</p>
+  <h1>Puncta</h1>
+  <p><strong>Close the 47 mental tabs.</strong><br/>
+  A quiet new tab for loud brains. I have ADHD and built it for my own impulses first.</p>
 
   <p>
     <a href="https://github.com/whois-cat/puncta/actions/workflows/ci.yml"><img src="https://github.com/whois-cat/puncta/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
@@ -29,27 +29,27 @@
 
 ---
 
-## why it exists
+## Why it exists
 
-you open a new tab to do one thing. three seconds later you're reading about octopuses.
+You open a new tab to do one thing. Three seconds later you're reading about octopuses.
 
-I have ADHD, and the new tab is where my impulses win. so I put something calm there: a spot to drop the thought, a timer, and nothing to scroll.
+I have ADHD, and the new tab is where my impulses win. So I put something calm there: a spot to drop the thought, a timer, and nothing to scroll.
 
-it won't fix your brain. it just makes the way back shorter.
+It won't fix your brain. It just makes the way back shorter.
 
-## what you get
+## What you get
 
-**brain dump, zero steps.** open a tab, type, close it. saved. no "where do I put this", no save button.
+**Brain dump, zero steps.** Open a tab, type, close it. Saved. No "where do I put this", no save button.
 
-**routines that don't shame you.** mark a sheet as `daily` and its checkboxes clear themselves overnight. missed a day? nothing turns red, nothing says "overdue". it's just a fresh list.
+**Routines that don't shame you.** Mark a sheet as `daily` and its checkboxes clear themselves overnight. Missed a day? Nothing turns red, nothing says "overdue". It's just a fresh list.
 
-**a panic button for clutter.** `⌘.` and everything's gone except a timer and your dots. close the tab, the timer keeps going.
+**A panic button for clutter.** `⌘.` and everything's gone except a timer and your dots. Close the tab, the timer keeps going.
 
-**dots, not streaks.** every finished task is a yellow dot, and a year of them fits on one screen. skip a week and you lose nothing. the old dots stay.
+**Dots, not streaks.** Every finished task is a yellow dot, and a year of them fits on one screen. Skip a week and you lose nothing. The old dots stay.
 
-**bookmarks you'll actually find again.** search, pin, group and tidy what you already have in chrome. optional, off until you allow it.
+**Bookmarks you'll actually find again.** Search, pin, group and tidy what you already have in chrome. Optional, off until you allow it.
 
-**notes you can take with you.** export to obsidian or any folder as plain `.md`. if you edited a file there yourself, puncta won't touch it and saves a copy next to it.
+**Notes you can take with you.** Export to obsidian or any folder as plain `.md`. If you edited a file there yourself, puncta won't touch it and saves a copy next to it.
 
 <div align="center">
   <img src="docs/media/demo-adhd-focus.gif" alt="a stray thought goes to the inbox, then a focus session starts" width="880" />
@@ -59,42 +59,42 @@ it won't fix your brain. it just makes the way back shorter.
   <img src="docs/media/demo-focus.gif" alt="focus timer and dots by day, week, month and year" width="880" />
 </div>
 
-### the impulse → where it goes
+### The impulse → where it goes
 
-| the impulse | the sheet |
+| The impulse | The sheet |
 | --- | --- |
-| "I'll do all 14 things today" | `today`. one to three tasks. that's it. |
-| "wait, did I take my meds?" | `routine`. same list every day, clears itself. |
-| "omg I need to google that right now" | `inbox`. write it down, go back, sort it later. |
-| "new side project!!!" | `ideas`. it'll still be there tomorrow. |
+| "I'll do all 14 things today" | `today`. One to three tasks. That's it. |
+| "Wait, did I take my meds?" | `routine`. Same list every day, clears itself. |
+| "OMG I need to google that right now" | `inbox`. Write it down, go back, sort it later. |
+| "New side project!!!" | `ideas`. It'll still be there tomorrow. |
 
-these four are there from the start. rename them, delete them, add your own. seven sheets max, on purpose: an eighth one is just procrastination.
+These four are there from the start. Rename them, delete them, add your own. Seven sheets max, on purpose: an eighth one is just procrastination.
 
 <table>
   <tr>
-    <td align="center" width="50%"><img src="docs/media/notes-light.png" alt="notes, light theme" /><br/><sub>notes</sub></td>
-    <td align="center" width="50%"><img src="docs/media/notes-dark.png" alt="notes, dark theme" /><br/><sub>same notes at 2am</sub></td>
+    <td align="center" width="50%"><img src="docs/media/notes-light.png" alt="notes, light theme" /><br/><sub>Notes</sub></td>
+    <td align="center" width="50%"><img src="docs/media/notes-dark.png" alt="notes, dark theme" /><br/><sub>Same notes at 2am</sub></td>
   </tr>
   <tr>
-    <td align="center" width="50%"><img src="docs/media/bookmarks-light.png" alt="bookmarks board" /><br/><sub>bookmarks (yours will have real site icons)</sub></td>
-    <td align="center" width="50%"><img src="docs/media/hide-all-focus.png" alt="focus timer and a year of dots" /><br/><sub>hide all, with sample dots</sub></td>
+    <td align="center" width="50%"><img src="docs/media/bookmarks-light.png" alt="bookmarks board" /><br/><sub>Bookmarks (yours will have real site icons)</sub></td>
+    <td align="center" width="50%"><img src="docs/media/hide-all-focus.png" alt="focus timer and a year of dots" /><br/><sub>Hide all, with sample dots</sub></td>
   </tr>
 </table>
 
-## install
+## Install
 
-1. grab the `.zip` from the [latest release](https://github.com/whois-cat/puncta/releases/latest) and unpack it somewhere you won't delete by accident.
-2. open `chrome://extensions` and turn on **developer mode**.
-3. click **load unpacked** and pick the folder.
+1. Grab the `.zip` from the [latest release](https://github.com/whois-cat/puncta/releases/latest) and unpack it somewhere you won't delete by accident.
+2. Open `chrome://extensions` and turn on **developer mode**.
+3. Click **load unpacked** and pick the folder.
 
-needs chrome 116 or newer.
+Needs chrome 116 or newer.
 
-**updating:** save a backup in settings → data, put the new files into the same folder, then hit reload in `chrome://extensions`. keep the folder where it is: chrome treats a moved one as a new extension, with empty notes.
+**Updating:** save a backup in settings → data, put the new files into the same folder, then hit reload in `chrome://extensions`. Keep the folder where it is: chrome treats a moved one as a new extension, with empty notes.
 
 <details>
-<summary>build it yourself</summary>
+<summary>Build it yourself</summary>
 
-you'll need Node.js 22.12 or newer.
+You'll need Node.js 22.12 or newer.
 
 ```bash
 git clone https://github.com/whois-cat/puncta.git
@@ -107,46 +107,46 @@ npm run zip      # the release archive
 
 </details>
 
-## shortcuts
+## Shortcuts
 
-| keys | what happens |
+| Keys | What happens |
 | --- | --- |
-| `⌘K` / `Ctrl+K` | search sheets, tasks and bookmarks |
-| `⌘.` / `Ctrl+.` | hide all |
-| `Alt+B` | notes ↔ bookmarks |
-| `Alt+1` … `Alt+7` | jump to a sheet |
-| `/` at the start of a line | add a task, toggle, quote, code block or divider |
+| `⌘K` / `Ctrl+K` | Search sheets, tasks and bookmarks |
+| `⌘.` / `Ctrl+.` | Hide all |
+| `Alt+B` | Notes ↔ bookmarks |
+| `Alt+1` … `Alt+7` | Jump to a sheet |
+| `/` at the start of a line | Add a task, toggle, quote, code block or divider |
 
-forgot to switch your keyboard language? the combos still work.
+Forgot to switch your keyboard language? The combos still work.
 
-## where your data lives
+## Where your data lives
 
-in your browser. puncta has no server, no account, no ads and no tracking. I can't see your notes, and I'd like to keep it that way.
+In your browser. Puncta has no server, no account, no ads and no tracking. I can't see your notes, and I'd like to keep it that way.
 
-want them on your other devices? chrome sync can carry them through your google account. puncta asks on first launch and sends nothing until you answer. changed your mind? turn on **local-only mode** in settings → data.
+Want them on your other devices? Chrome sync can carry them through your google account. Puncta asks on first launch and sends nothing until you answer. Changed your mind? Turn on **local-only mode** in settings → data.
 
-| permission | when | why |
+| Permission | When | Why |
 | --- | --- | --- |
-| `storage` | always | saves notes, settings and stats |
-| `alarms` | always | ends the timer on time, even with the tab closed |
-| `bookmarks`, `favicon` | if you allow bookmarks | shows and edits your bookmarks, with icons from chrome's own cache |
-| `notifications` | if you turn on alerts | tells you the timer is done |
+| `storage` | Always | Saves notes, settings and stats |
+| `alarms` | Always | Ends the timer on time, even with the tab closed |
+| `bookmarks`, `favicon` | If you allow bookmarks | Shows and edits your bookmarks, with icons from chrome's own cache |
+| `notifications` | If you turn on alerts | Tells you the timer is done |
 
-the long version: [privacy policy](PRIVACY.md).
+The long version: [privacy policy](PRIVACY.md).
 
-## maybe not for you
+## Maybe not for you
 
-better to know now than after an hour of setting it up:
+Better to know now than after an hour of setting it up:
 
-- **desktop chrome only.** no phone app.
-- **no reminders or due dates.** the only thing that pings you is the timer, and only if you ask it to.
-- **no teamwork.** it's your head, not a shared doc.
-- **one sheet, two devices, both offline?** the later edit wins. there's no line-by-line merge.
-- **sync holds about 100 KB of text.** go over and everything keeps saving, just on this device.
+- **Desktop chrome only.** No phone app.
+- **No reminders or due dates.** The only thing that pings you is the timer, and only if you ask it to.
+- **No teamwork.** It's your head, not a shared doc.
+- **One sheet, two devices, both offline?** The later edit wins. There's no line-by-line merge.
+- **Sync holds about 100 KB of text.** Go over and everything keeps saving, just on this device.
 
-## under the hood
+## Under the hood
 
-small codebase, strict TypeScript. at runtime it's just React and the TipTap editor.
+Small codebase, strict TypeScript. At runtime it's just React and the TipTap editor.
 
 ```mermaid
 flowchart LR
@@ -158,21 +158,21 @@ flowchart LR
   UI -. "on click" .-> Vault["obsidian / any folder"]
 ```
 
-if you like reading code:
+If you like reading code:
 
-- **the network is off, not just unused.** the CSP sets `connect-src 'none'`, so the browser itself blocks requests from puncta's code.
-- **sync that doesn't eat notes.** read, merge, then write. edits are compared per sheet, and a daily reset never counts as an edit. the two-device horror stories live in [`tests/hybridStorage.test.ts`](tests/hybridStorage.test.ts).
-- **markdown survives the round trip.** tested on 3,000 random mixes of styles and punctuation. `C:\Users` stays `C:\Users`.
-- **builds you can check.** same commit, same tools, same archive. releases ship with a SHA-256.
+- **The network is off, not just unused.** The CSP sets `connect-src 'none'`, so the browser itself blocks requests from puncta's code.
+- **Sync that doesn't eat notes.** Read, merge, then write. Edits are compared per sheet, and a daily reset never counts as an edit. The two-device horror stories live in [`tests/hybridStorage.test.ts`](tests/hybridStorage.test.ts).
+- **Markdown survives the round trip.** Tested on 3,000 random mixes of styles and punctuation. `C:\Users` stays `C:\Users`.
+- **Builds you can check.** Same commit, same tools, same archive. Releases ship with a SHA-256.
 
-## contributing
+## Contributing
 
-bugs, ideas and small PRs are welcome. start with [CONTRIBUTING.md](CONTRIBUTING.md).
+Bugs, ideas and small PRs are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
 
-one promise: puncta stays small. no accounts, no feeds, no widgets, no telemetry.
+One promise: puncta stays small. No accounts, no feeds, no widgets, no telemetry.
 
-if it saved you from one rabbit hole, leave a ⭐. it helps other busy brains find it.
+If it saved you from one rabbit hole, leave a ⭐. It helps other busy brains find it.
 
-## license
+## License
 
 [MIT](LICENSE)
