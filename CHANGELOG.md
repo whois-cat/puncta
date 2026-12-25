@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3
+
+### Changed
+
+- New starter notes for a first launch, with more jokes and examples of formatting. Your own notes stay as they are.
+- Shorter extension description.
+
 ## 1.1.2
 
 ### Fixed

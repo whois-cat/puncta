@@ -13,6 +13,7 @@ import {
   parseFullBackupJson,
   serializeFullBackupJson,
 } from '../src/storage/hybridStorage';
+import { markdownToTiptap, tiptapToMarkdown } from '../src/storage/markdownCodec';
 
 describe('syncChunker', () => {
   it('splits multi-byte Cyrillic and emoji strings without breaking surrogate pairs', () => {
@@ -75,6 +76,15 @@ describe('syncChunker', () => {
 });
 
 describe('hybridStorage backup & overflow merge', () => {
+  it('starter notes survive the editor without changes in meaning', () => {
+    const { meta, contents } = createDefaultState();
+    expect(meta.notes.map((n) => n.id)).toEqual(Object.keys(contents));
+    for (const md of Object.values(contents)) {
+      const parsed = markdownToTiptap(md);
+      expect(markdownToTiptap(tiptapToMarkdown(parsed))).toEqual(parsed);
+    }
+  });
+
   it('round-trips full JSON backup and rejects malformed or prototype-polluting payloads', () => {
     const original = createDefaultState();
     original.meta.settings.localOnly = true;
