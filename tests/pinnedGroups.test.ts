@@ -78,9 +78,12 @@ describe('pinnedGroups helpers', () => {
       makeSite('8', 'AWS Console', 'https://us-east-1.console.aws.amazon.com/'),
       makeSite('9', 'LinkedIn', 'https://www.linkedin.com/feed/'),
       makeSite('10', 'YouTube', 'https://www.youtube.com/'),
+      makeSite('11', 'ChatGPT', 'https://chatgpt.com/'),
+      makeSite('12', 'Claude', 'https://claude.ai/'),
     ];
     const starter = buildStarterPinnedGroups(extended);
-    expect(starter.map((g) => g.name)).toEqual(['Mail', 'Dev', 'Shop', 'Social', 'Media']);
+    expect(starter.map((g) => g.name)).toEqual(['AI', 'Mail', 'Dev', 'Shop', 'Social', 'Media']);
+    expect(starter.find((g) => g.name === 'AI')?.itemIds).toEqual(['11', '12']);
     expect(starter.find((g) => g.name === 'Mail')?.itemIds).toEqual(['3', '7']);
     expect(starter.find((g) => g.name === 'Dev')?.itemIds).toEqual(['8']);
     expect(starter.find((g) => g.name === 'Shop')?.itemIds).toEqual(['4']);

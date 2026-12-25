@@ -4,7 +4,7 @@
   "short_name": "Puncta",
   "version": "1.1.2",
   "minimum_chrome_version": "116",
-  "description": "Close the 47 mental tabs. Markdown notes, daily routines, a focus timer and tidy bookmarks in one calm new tab. No account, no ads.",
+  "description": "close the 47 mental tabs. a calm, ADHD-friendly new tab: brain dumps, routines, a focus timer, tidy bookmarks. no account, no ads.",
   "icons": {
     "16": "icons/icon16.png",
     "32": "icons/icon32.png",

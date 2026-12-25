@@ -14,10 +14,6 @@
 - Years of finished-task dots from many devices no longer stop Chrome Sync.
 - Settings keep keyboard focus inside while open and return it when closed.
 
-### Changed
-
-- Automatic grouping of pinned bookmarks uses fewer categories. Groups you already have stay as they are.
-
 ## 1.1.1
 
 Mostly about one thing: your notes stay yours, on every device.
