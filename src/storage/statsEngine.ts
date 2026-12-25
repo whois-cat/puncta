@@ -1,5 +1,6 @@
 import type { DeviceStatsBucket, StatsRecord, StatsScale } from '../types';
 import { getLocalDateKey } from '../utils/urlGuard';
+import { estimateItemBytes } from './syncChunker';
 
 export const STATS_STORAGE_KEY = 'stats_v1';
 export const MAX_STATS_RETENTION_DAYS = 400;
@@ -150,7 +151,7 @@ export function createEmptyStats(writerId: string): StatsRecord {
 }
 
 /**
- * Prunes entries older than MAX_STATS_RETENTION_DAYS so stats_v1 stays safely under Chrome's 8 KB key limit.
+ * Prunes entries older than MAX_STATS_RETENTION_DAYS so stats_v1 cannot grow forever.
  */
 export function pruneOldStats(
   byDate: Record<string, number>,
@@ -288,6 +289,50 @@ export function recordTaskCompletionDelta(
 }
 
 /**
+ * Shrinks stats to one Chrome Sync item. Per-device details of the oldest days go first: their
+ * totals stay in byDate. Whole days go only if that is not enough. Local stats keep everything.
+ */
+export function fitStatsForSync(stats: StatsRecord, maxBytes: number): StatsRecord {
+  const fits = (record: StatsRecord) => estimateItemBytes(STATS_STORAGE_KEY, record) <= maxBytes;
+  if (fits(stats)) return stats;
+
+  const { byDevice = {}, ...rest } = stats;
+  const deviceDays = Array.from(
+    new Set(Object.values(byDevice).flatMap((bucket) => Object.keys(bucket.byDate)))
+  ).sort();
+  let fitted = stats;
+  for (let i = 1; i < deviceDays.length && !fits(fitted); i += 1) {
+    const buckets = Object.entries(byDevice)
+      .map(([id, bucket]): [string, DeviceStatsBucket] => [
+        id,
+        {
+          ...bucket,
+          byDate: Object.fromEntries(
+            Object.entries(bucket.byDate).filter(([day]) => day >= deviceDays[i])
+          ),
+        },
+      ])
+      .filter(([, bucket]) => Object.keys(bucket.byDate).length > 0);
+    fitted = { ...rest, byDevice: Object.fromEntries(buckets) };
+  }
+
+  const days = Object.entries(fitted.byDate).sort(([a], [b]) => a.localeCompare(b));
+  while (days.length > 1 && !fits(fitted)) {
+    days.shift();
+    fitted = { ...fitted, byDate: Object.fromEntries(days) };
+  }
+  return fitted;
+}
+
+/** The total of a day whose per-device details were trimmed: older than every day it details. */
+function trimmedTotal(stats: StatsRecord, dateKey: string): number {
+  const detailed = Object.values(stats.byDevice ?? {}).flatMap((b) => Object.keys(b.byDate));
+  return detailed.length > 0 && detailed.every((day) => day > dateKey)
+    ? (stats.byDate[dateKey] ?? 0)
+    : 0;
+}
+
+/**
  * Merges two StatsRecord maps safely:
  * - For recent dates tracked per device (byDevice), each device's latest bucket wins and
  *   counts are summed across devices so unchecks stick on a single device while multi-device
@@ -313,7 +358,12 @@ export function mergeStatsRecords(a: StatsRecord, b: StatsRecord): StatsRecord {
         }
         mergedByDevice[devId] = { updatedAt: ba.updatedAt, byDate: legacyDates };
       } else {
-        mergedByDevice[devId] = bb.updatedAt > ba.updatedAt ? bb : ba;
+        // A day missing from the newer copy was trimmed to fit Chrome Sync, not cleared
+        const [older, newer] = bb.updatedAt > ba.updatedAt ? [ba, bb] : [bb, ba];
+        mergedByDevice[devId] = {
+          updatedAt: newer.updatedAt,
+          byDate: { ...older.byDate, ...newer.byDate },
+        };
       }
     } else if (ba) {
       mergedByDevice[devId] = ba;
@@ -344,7 +394,11 @@ export function mergeStatsRecords(a: StatsRecord, b: StatsRecord): StatsRecord {
     }
   }
   for (const dateKey of deviceCoveredDates) {
-    const summed = sumDeviceDate(cleanByDevice, dateKey) ?? 0;
+    const summed = Math.max(
+      sumDeviceDate(cleanByDevice, dateKey) ?? 0,
+      trimmedTotal(a, dateKey),
+      trimmedTotal(b, dateKey)
+    );
     if (summed > 0) {
       merged[dateKey] = summed;
     }

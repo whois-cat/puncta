@@ -18,6 +18,7 @@ import { resetCompletedTasks } from './markdownCodec';
 import {
   STATS_STORAGE_KEY,
   createEmptyStats,
+  fitStatsForSync,
   isValidStatsDateKey,
   mergeStatsRecords,
   pruneOldStats,
@@ -43,6 +44,7 @@ const SYNC_DEBOUNCE_MS = 1500;
 const MAX_NOTE_TITLE_LENGTH = 80;
 const MAX_ZEN_ANCHOR_LENGTH = 240;
 const SYNC_MAX_ITEMS = 512;
+const SYNC_STATS_MAX_BYTES = SYNC_ITEM_MAX_BYTES - 64;
 const MAX_IMPORTED_NOTES = 50;
 const MAX_TOMBSTONES = 50;
 const INCOMPLETE_CHUNK_GRACE_MS = 60_000;
@@ -937,8 +939,14 @@ function hasSameText(known: PunctaState | null, state: PunctaState, note: NoteMe
 function hasNewerThanCloud(state: PunctaState, cloud: PunctaState): boolean {
   const cloudNotes = new Map(cloud.meta.notes.map((n) => [n.id, n]));
   const cloudDeleted = cloud.meta.deletedNotes ?? {};
+  // Older buckets may be missing from the cloud on purpose: pruned or trimmed to fit
+  const recent = Date.now() - 48 * 3_600_000;
   return (
     settingsTimestamp(state.meta) > settingsTimestamp(cloud.meta) ||
+    Object.entries(state.stats.byDevice ?? {}).some(
+      ([id, bucket]) =>
+        bucket.updatedAt > recent && bucket.updatedAt > (cloud.stats.byDevice?.[id]?.updatedAt ?? 0)
+    ) ||
     state.meta.notes.some((note) => {
       const other = cloudNotes.get(note.id);
       if (!other) return note.updatedAt > (cloudDeleted[note.id] ?? 0);
@@ -985,6 +993,7 @@ function flattenStateToStorage(
 export class HybridStorageManager {
   private localTimer: number | null = null;
   private syncTimer: number | null = null;
+  private repairTimer: number | null = null;
   private latestState: PunctaState | null = null;
   private syncOverflow = false;
   /** What chrome.storage.local held when this tab last read or wrote it. */
@@ -1122,7 +1131,10 @@ export class HybridStorageManager {
 
     // Starter content stays off Chrome Sync: the real notes may simply not have arrived yet
     const hasUnsyncedChanges = syncState
-      ? this.bringsChanges(syncState, state)
+      ? this.bringsChanges(syncState, {
+          ...state,
+          stats: fitStatsForSync(state.stats, SYNC_STATS_MAX_BYTES),
+        })
       : localState !== null && localState.meta.updatedAt > 0;
     if (hasUnsyncedChanges || this.syncOverflow || state.meta.settings.syncPending) {
       await this.flushToChromeSync(state);
@@ -1166,7 +1178,11 @@ export class HybridStorageManager {
           areaName === 'sync'
             ? await chrome.storage.sync.get(null)
             : await chrome.storage.local.get(null);
-        const hydrated = hydrateFromFlatStorage(raw);
+        const result = hydrateFromFlatStorageDetailed(raw);
+        if (areaName === 'sync' && this.canRepair(result) && this.syncTimer === null) {
+          this.scheduleSync();
+        }
+        const hydrated = result?.hasCompleteNotes ? result.state : null;
         if (!hydrated) return;
         if (areaName === 'local') this.savedState = hydrated;
 
@@ -1280,6 +1296,7 @@ export class HybridStorageManager {
 
   unsubscribe(): void {
     this.flushNow();
+    this.scheduleRepair(null);
     if (this.chromeListener && hasChromeStorage()) {
       chrome.storage.onChanged.removeListener(this.chromeListener);
       this.chromeListener = null;
@@ -1351,6 +1368,30 @@ export class HybridStorageManager {
       this.syncTimer = null;
       if (this.latestState) void this.flushToChromeSync(this.latestState);
     }, SYNC_DEBOUNCE_MS);
+  }
+
+  /** Whether the cloud holds a broken copy of a sheet this device has in the same revision. */
+  private canRepair(remote: HydratedStorageResult | null): boolean {
+    const state = this.latestState;
+    if (!state || !remote) return false;
+    return state.meta.notes.some(
+      (note) =>
+        note.updatedAt > 0 &&
+        remote.incompleteNoteIds.has(note.id) &&
+        remote.metaNotesById.get(note.id)?.updatedAt === note.updatedAt &&
+        Boolean(state.contents[note.id])
+    );
+  }
+
+  /** Looks again once the wait for a broken sheet is over; nothing else may wake this tab up. */
+  private scheduleRepair(delayMs: number | null): void {
+    if (this.repairTimer !== null) window.clearTimeout(this.repairTimer);
+    this.repairTimer = null;
+    if (delayMs === null || !this.chromeListener) return;
+    this.repairTimer = window.setTimeout(() => {
+      this.repairTimer = null;
+      if (this.latestState && this.maySync()) void this.flushToChromeSync(this.latestState);
+    }, delayMs);
   }
 
   /** The mode may change while a request is in flight, so ask right before every Sync call. */
@@ -1476,6 +1517,7 @@ export class HybridStorageManager {
 
       // Build cloud payload, preserving meta & chunks of any freshly arriving protected notes
       const cloudState = withDeviceSettings(outgoing);
+      const cloudStats = fitStatsForSync(cloudState.stats, SYNC_STATS_MAX_BYTES);
       const cloudNotes: NoteMeta[] = cloudState.meta.notes.map((n) => {
         if (protectedNoteIds.has(n.id)) {
           return remoteResult?.metaNotesById.get(n.id) ?? n;
@@ -1523,7 +1565,7 @@ export class HybridStorageManager {
         const hasMetaOrStatsChange =
           settingsTimestamp(cloudMeta) > settingsTimestamp(remote.meta) ||
           hasTombstoneChange ||
-          this.hasStatsDiff(remote.stats, cloudState.stats);
+          this.hasStatsDiff(remote.stats, cloudStats);
 
         if (!hasWritableNoteChange && !hasMetaOrStatsChange) {
           this.emitStatus({
@@ -1538,7 +1580,7 @@ export class HybridStorageManager {
 
       const flat: Record<string, unknown> = {
         [META_STORAGE_KEY]: cloudMeta,
-        [STATS_STORAGE_KEY]: cloudState.stats,
+        [STATS_STORAGE_KEY]: cloudStats,
       };
       for (const note of cloudMeta.notes) {
         if (!isSafeRecordKey(note.id) || protectedNoteIds.has(note.id)) continue;
@@ -1648,6 +1690,7 @@ export class HybridStorageManager {
     const arriving = new Set<string>();
     const now = Date.now();
     const seen = new Map<string, number>();
+    let repairIn: number | null = null;
 
     for (const noteId of remote?.incompleteNoteIds ?? []) {
       const remoteNote = remote?.metaNotesById.get(noteId);
@@ -1664,8 +1707,13 @@ export class HybridStorageManager {
       const seenKey = `${noteId}:${remoteNote.updatedAt}`;
       const firstSeen = Math.min(this.incompleteFirstSeen.get(seenKey) ?? now, now);
       seen.set(seenKey, firstSeen);
-      if (now - firstSeen < INCOMPLETE_CHUNK_GRACE_MS) arriving.add(noteId);
+      if (now - firstSeen < INCOMPLETE_CHUNK_GRACE_MS) {
+        arriving.add(noteId);
+        const left = firstSeen + INCOMPLETE_CHUNK_GRACE_MS - now;
+        repairIn = repairIn === null ? left : Math.min(repairIn, left);
+      }
     }
+    this.scheduleRepair(repairIn);
 
     const changed =
       seen.size !== this.incompleteFirstSeen.size ||

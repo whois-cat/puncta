@@ -808,6 +808,83 @@ describe('writers that have not seen each other yet', () => {
     expect((await openTab()).state.stats.byDate[day] ?? 0).toBe(0);
   });
 
+  it.each([
+    ['repairs a sheet broken by a late older write', false, 'new text'],
+    ['leaves the cloud alone in Local-only mode', true, 'old text'],
+  ])('an open tab %s', async (_name, localOnly, expected) => {
+    const mine = userState('n', Date.now() - HOUR);
+    const older = edit(mine, 'today', 'old text');
+    older.meta.notes[0].updatedAt = Date.now() - 2 * HOUR;
+    const newer = edit(mine, 'today', 'new text');
+    local.replace(flat(newer));
+    sync.replace(flat(newer));
+    const tab = await openTab();
+
+    const late = flat(older).note_today_0 as Record<string, unknown>;
+    sync.replace({ ...(await sync.get()), note_today_0: { ...late, w: 'other-device' } });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sync.note('today')).toBe('old text');
+    if (localOnly) {
+      const { state } = tab;
+      const settings = { ...state.meta.settings, localOnly: true };
+      tab.manager.scheduleSave({ ...state, meta: { ...state.meta, settings } });
+    }
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(sync.note('today')).toBe(expected);
+
+    sync.set.mockClear();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('puts back a finished task that another device wrote over in the cloud', async () => {
+    const day = getLocalDateKey();
+    const base = userState('n', Date.now() - HOUR);
+    local.replace(flat(base));
+    sync.replace(flat(base));
+    const tab = await openTab();
+    tab.manager.scheduleSave({
+      ...tab.state,
+      stats: recordTaskCompletionDelta(tab.state.stats, 1, 'dev-a'),
+    });
+    await settle();
+
+    const theirs = recordTaskCompletionDelta(base.stats, 1, 'dev-b');
+    sync.replace({ ...(await sync.get()), stats_v1: theirs });
+    await settle();
+    const cloud = (await sync.get()).stats_v1 as PunctaState['stats'];
+    expect(cloud.byDate[day]).toBe(2);
+
+    sync.set.mockClear();
+    await vi.advanceTimersByTimeAsync(HOUR);
+    expect(sync.set).not.toHaveBeenCalled();
+  });
+
+  it('years of stats from many devices never stop notes from syncing, nor cause extra writes', async () => {
+    const mine = userState('mine', Date.now() - HOUR);
+    const day = (n: number) => getLocalDateKey(new Date(2026, 11, 24 - n));
+    const days = (n: number, count: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [day(i), count]));
+    mine.stats.byDate = days(400, 144);
+    mine.stats.byDevice = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [
+        `dev_mjk3l2ab_x8d9f${i}`,
+        { updatedAt: 1000, byDate: days(30, 12) },
+      ])
+    );
+    local.replace(flat(mine));
+    const tab = await openTab();
+    tab.manager.scheduleSave(edit(tab.state, 'today', 'still syncing'));
+    await settle();
+    expect(sync.note('today')).toBe('still syncing');
+
+    sync.set.mockClear();
+    const reopened = await openTab();
+    await settle();
+    expect(sync.set).not.toHaveBeenCalled();
+    expect(reopened.state.stats.byDate).toEqual(mine.stats.byDate);
+  });
+
   it('does not retry a failed write once Local-only is on', async () => {
     const mine = userState('mine', Date.now() - HOUR);
     const seeded: Store = {

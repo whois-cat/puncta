@@ -3,10 +3,12 @@ import {
   buildProgressStatsView,
   createEmptyStats,
   isValidStatsDateKey,
+  fitStatsForSync,
   mergeStatsRecords,
   pruneOldStats,
   recordTaskCompletionDelta,
 } from '../src/storage/statsEngine';
+import { estimateItemBytes } from '../src/storage/syncChunker';
 import { getLocalDateKey } from '../src/utils/urlGuard';
 
 describe('statsEngine', () => {
@@ -157,6 +159,67 @@ describe('statsEngine', () => {
       const unchecked = recordTaskCompletionDelta(empty, -1, 'dev-b', now);
       expect(total(unchecked)).toBe(0);
       expect(total(recordTaskCompletionDelta(unchecked, 1, 'dev-b', now))).toBe(1);
+    });
+  });
+
+  describe('fitting into one Chrome Sync item', () => {
+    const LIMIT = 8_128;
+    const dayAgo = (n: number) => {
+      const d = new Date();
+      return getLocalDateKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - n));
+    };
+    /** A year and more of daily use on several devices; every device did `each` tasks a day. */
+    function heavy(devices: number, each: number) {
+      const byDate = Object.fromEntries(
+        Array.from({ length: 400 }, (_, i) => [dayAgo(i), devices * each])
+      );
+      const recent = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [dayAgo(i), each]));
+      const byDevice = Object.fromEntries(
+        Array.from({ length: devices }, (_, i) => [
+          `dev_mjk3l2ab_x8d9f${i}`,
+          { updatedAt: 1000, byDate: { ...recent } },
+        ])
+      );
+      return { version: 1 as const, byDate, byDevice, updatedAt: 1000, writerId: 'w'.repeat(36) };
+    }
+
+    it('leaves small stats untouched', () => {
+      const small = recordTaskCompletionDelta(
+        { version: 1, byDate: {}, updatedAt: 1, writerId: 'a' }, 1, 'dev-a');
+      expect(fitStatsForSync(small, LIMIT)).toBe(small);
+    });
+
+    it.each([[5, 5], [12, 1], [12, 12]])('fits %i devices with %i tasks a day', (devices, each) => {
+      const full = heavy(devices, each);
+      expect(estimateItemBytes('stats_v1', full)).toBeGreaterThan(8192);
+      const fitted = fitStatsForSync(full, LIMIT);
+      expect(estimateItemBytes('stats_v1', fitted)).toBeLessThanOrEqual(LIMIT);
+      expect(fitted.byDate[dayAgo(370)]).toBe(devices * each);
+      for (const bucket of Object.values(fitted.byDevice ?? {})) {
+        expect(bucket.byDate[dayAgo(0)]).toBe(each);
+      }
+      // The full copy absorbs the trimmed one without changing a single day
+      expect(mergeStatsRecords(full, fitted).byDate).toEqual(full.byDate);
+      expect(mergeStatsRecords(fitted, full).byDate).toEqual(full.byDate);
+    });
+
+    it('keeps old days when a trimmed copy brings a newer bucket', () => {
+      const full = heavy(5, 5);
+      const fitted = structuredClone(fitStatsForSync(full, LIMIT));
+      const [first] = Object.keys(fitted.byDevice!);
+      fitted.byDevice![first].updatedAt = 2000;
+      expect(mergeStatsRecords(full, fitted).byDate[dayAgo(29)]).toBe(25);
+    });
+
+    it('keeps the cloud total for a day this device knows only in part', () => {
+      const full = heavy(5, 5);
+      const [first] = Object.keys(full.byDevice);
+      const partial = {
+        ...full,
+        byDate: { [dayAgo(29)]: 5 },
+        byDevice: { [first]: { updatedAt: 500, byDate: { [dayAgo(29)]: 5 } } },
+      };
+      expect(mergeStatsRecords(partial, fitStatsForSync(full, LIMIT)).byDate[dayAgo(29)]).toBe(25);
     });
   });
 

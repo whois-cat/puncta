@@ -12,6 +12,7 @@ import {
   type ThemeMode,
 } from '../types';
 import { isAccentPreset, isValidHexColor } from '../utils/urlGuard';
+import { useModalFocus } from '../utils/useModalFocus';
 import {
   hasNotificationsPermission,
   loadPomodoroState,
@@ -183,6 +184,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onImportFullBackup,
   onNotify,
 }) => {
+  const cardRef = useModalFocus<HTMLDivElement>();
   const mdFileInputRef = useRef<HTMLInputElement>(null);
   const jsonFileInputRef = useRef<HTMLInputElement>(null);
   const colorInputRef = useRef<HTMLInputElement>(null);
@@ -400,7 +402,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         if (ev.target === ev.currentTarget) onClose();
       }}
     >
-      <div className="modal-card settings-modal settings-modal--craft">
+      <div ref={cardRef} tabIndex={-1} className="modal-card settings-modal settings-modal--craft">
         <div className="settings-craft-header">
           <div className="settings-craft-brand">
             <span className="settings-brand-dot" aria-hidden="true" />
