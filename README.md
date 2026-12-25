@@ -1,7 +1,7 @@
 <div align="center">
   <img src="public/icons/icon128.png" width="76" height="76" alt="Puncta icon" />
   <h1>Puncta</h1>
-  <p><strong>Close the 47 mental tabs.</strong><br/>
+  <p><strong>Close your mental tabs.</strong><br/>
   A quiet new tab for loud brains. I have ADHD and built it for my own impulses first.</p>
 
   <p>
