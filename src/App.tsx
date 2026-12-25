@@ -15,7 +15,7 @@ import {
   type SyncStatus,
   type ThemeMode,
 } from './types';
-import { removePinFromAllGroups } from './bookmarks/pinnedGroups';
+import { reconcilePins, removePinFromAllGroups } from './bookmarks/pinnedGroups';
 import {
   HybridStorageManager,
   TAB_WRITER_ID,
@@ -95,6 +95,7 @@ import {
   hasBookmarksPermission,
   loadBookmarkWorkspace,
   requestBookmarksPermission,
+  flattenFolderLinks,
   subscribeBookmarkChanges,
   type BookmarkBoardFolder,
   type BookmarkLink,
@@ -149,6 +150,7 @@ export const App: React.FC = () => {
   });
 
   const [bmPermission, setBmPermission] = useState(false);
+  const bookmarksRunRef = useRef(0);
   const [bmQuickSites, setBmQuickSites] = useState<BookmarkLink[]>([]);
   const [bmQuickSitesParentId, setBmQuickSitesParentId] = useState('1');
   const [bmOtherBookmarksId, setBmOtherBookmarksId] = useState('2');
@@ -219,10 +221,13 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshBookmarks = useCallback(async () => {
+    const run = ++bookmarksRunRef.current;
     const granted = await hasBookmarksPermission();
+    const ws = granted ? await loadBookmarkWorkspace() : null;
+    // A newer refresh has started meanwhile; this answer may already be old
+    if (run !== bookmarksRunRef.current) return;
     setBmPermission(granted);
-    if (granted) {
-      const ws = await loadBookmarkWorkspace();
+    if (ws) {
       setBmQuickSites(ws.quickSites);
       setBmQuickSitesParentId(ws.bookmarksBarId);
       setBmOtherBookmarksId(ws.otherBookmarksId);
@@ -279,7 +284,16 @@ export const App: React.FC = () => {
   // Follow bookmark edits made in Chrome itself or in another tab
   useEffect(() => {
     if (!bmPermission) return;
-    return subscribeBookmarkChanges(() => void refreshBookmarks());
+    const unsubscribe = subscribeBookmarkChanges(() => void refreshBookmarks());
+    // Chrome may freeze a background tab, and a frozen tab can miss changes
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshBookmarks();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [bmPermission, refreshBookmarks]);
 
   // Subscribe to live Pomodoro state for the topbar Hide all indicator
@@ -422,6 +436,17 @@ export const App: React.FC = () => {
     setState(next);
     storageRef.current?.scheduleSave(next);
   }, []);
+
+  const pinnedPageIds = state?.meta.settings.pinnedPageIds;
+  useEffect(() => {
+    if (!pinnedPageIds?.length) return;
+    const links = [...bmQuickSites, ...bmFolders.flatMap(flattenFolderLinks)];
+    commitState((prev) => {
+      const fixed = reconcilePins(prev.meta.settings, links);
+      if (!fixed) return prev;
+      return { ...prev, meta: { ...prev.meta, settings: { ...prev.meta.settings, ...fixed } } };
+    });
+  }, [pinnedPageIds, bmQuickSites, bmFolders, commitState]);
 
   // Global keyboard shortcuts (non-conflicting with Chrome & editor)
   useEffect(() => {

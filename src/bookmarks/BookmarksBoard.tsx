@@ -631,7 +631,10 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
   const quickSiteIdSet = useMemo(() => new Set(quickSites.map((s) => s.id)), [quickSites]);
 
   const pinnedSites = useMemo(() => {
-    const byId = new Map(quickSites.map((s) => [s.id, s]));
+    // A pinned page stays pinned after it is saved into a folder
+    const byId = new Map(
+      [...quickSites, ...folders.flatMap(flattenFolderLinks)].map((s) => [s.id, s])
+    );
     const ordered: BookmarkLink[] = [];
     for (const id of pinnedPageIds) {
       const hit = byId.get(id);
@@ -641,7 +644,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
     return ordered.filter(
       (s) => s.title.toLowerCase().includes(q) || s.url.toLowerCase().includes(q)
     );
-  }, [quickSites, pinnedPageIds, q]);
+  }, [quickSites, folders, pinnedPageIds, q]);
 
   const partitionedPins = useMemo(
     () => partitionPinnedSites(pinnedSites, pinnedGroups, Boolean(q)),

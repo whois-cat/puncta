@@ -5,6 +5,7 @@ import {
   createPinnedGroup,
   deletePinnedGroup,
   partitionPinnedSites,
+  reconcilePins,
   renamePinnedGroup,
   reorderPinnedGroup,
 } from '../src/bookmarks/pinnedGroups';
@@ -13,6 +14,52 @@ import type { BookmarkLink } from '../src/bookmarks/chromeBookmarks';
 function makeSite(id: string, title: string, url: string): BookmarkLink {
   return { id, title, url, parentId: '1', index: 0, onBookmarksBar: true };
 }
+
+describe('keeping pins when Chrome changes bookmark ids', () => {
+  const a = 'https://a.example/';
+  const b = 'https://b.example/';
+  const link = (id: string, url: string) => makeSite(id, url, url);
+  const settings = {
+    pinnedPageIds: ['1', '2'],
+    pinnedUrls: { '1': a, '2': b },
+    pinnedGroups: [{ id: 'g', name: 'Work', itemIds: ['2', '1'] }],
+  };
+
+  it('remembers URLs of existing pins once, then has nothing to do', () => {
+    const links = [link('1', a), link('2', b)];
+    const first = reconcilePins({ ...settings, pinnedUrls: {} }, links);
+    expect(first).toEqual(settings);
+    expect(reconcilePins(first!, links)).toBeNull();
+  });
+
+  it('follows pages to their new ids, order and groups included', () => {
+    expect(reconcilePins(settings, [link('8', b), link('9', a)])).toEqual({
+      pinnedPageIds: ['9', '8'],
+      pinnedUrls: { '9': a, '8': b },
+      pinnedGroups: [{ id: 'g', name: 'Work', itemIds: ['8', '9'] }],
+    });
+  });
+
+  it('is not fooled when Chrome reuses old ids for other pages', () => {
+    const swapped = reconcilePins(settings, [link('1', b), link('2', a)]);
+    expect(swapped?.pinnedPageIds).toEqual(['2', '1']);
+    expect(swapped?.pinnedGroups[0].itemIds).toEqual(['1', '2']);
+  });
+
+  it('keeps pins whose bookmarks have not arrived yet', () => {
+    expect(reconcilePins(settings, [])).toBeNull();
+    const partial = reconcilePins(settings, [link('9', a)]);
+    expect(partial?.pinnedPageIds).toEqual(['9', '2']);
+    expect(reconcilePins(partial!, [link('9', a), link('8', b)])?.pinnedPageIds).toEqual(['9', '8']);
+  });
+
+  it('follows an edited URL and never pins one bookmark twice', () => {
+    const edited = reconcilePins(settings, [link('1', 'https://new.example/'), link('2', b)]);
+    expect(edited?.pinnedUrls).toEqual({ '1': 'https://new.example/', '2': b });
+    const twins = { ...settings, pinnedUrls: { '1': a, '2': a } };
+    expect(reconcilePins(twins, [link('9', a)])?.pinnedPageIds).toEqual(['9', '2']);
+  });
+});
 
 describe('pinnedGroups helpers', () => {
   const sites: BookmarkLink[] = [

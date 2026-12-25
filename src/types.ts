@@ -55,6 +55,8 @@ export interface AppSettings {
   zenAnchor: string;
   zenShowQuoteFallback: boolean;
   pinnedPageIds?: string[];
+  /** Bookmark id -> its URL, to find a pinned page again after Chrome gives it a new id */
+  pinnedUrls?: Record<string, string>;
   enablePinnedGroups?: boolean;
   pinnedGroupsLayout?: PinnedGroupsStyle;
   pinnedRailSide?: PinnedRailSide;

@@ -13,7 +13,7 @@ import {
   type SyncStatus,
   type ThemeMode,
 } from '../types';
-import { getLocalDateKey, isAccentPreset, isValidHexColor } from '../utils/urlGuard';
+import { getLocalDateKey, isAccentPreset, isSafeUrl, isValidHexColor } from '../utils/urlGuard';
 import { resetCompletedTasks } from './markdownCodec';
 import {
   STATS_STORAGE_KEY,
@@ -117,6 +117,20 @@ function isValidNoteIdLength(id: string): boolean {
   return id.length > 0 && id.length <= MAX_NOTE_ID_LENGTH;
 }
 
+function sanitizePinnedUrls(raw: unknown, pinnedPageIds: unknown): Record<string, string> {
+  if (!isPlainObject(raw)) return {};
+  const pins = new Set(sanitizeStringArray(pinnedPageIds));
+  return Object.fromEntries(
+    Object.entries(raw).filter(
+      (entry): entry is [string, string] =>
+        isSafeRecordKey(entry[0]) &&
+        pins.has(entry[0]) &&
+        typeof entry[1] === 'string' &&
+        isSafeUrl(entry[1])
+    )
+  );
+}
+
 function sanitizeTombstones(raw: unknown): Record<string, number> {
   if (!isPlainObject(raw)) return {};
   const entries = Object.entries(raw).filter(
@@ -161,12 +175,18 @@ export function restoreBackup(
   backup: PunctaState,
   now: number = Date.now()
 ): PunctaState {
+  // A backup without pins, e.g. from another device, is no reason to lose the ones here
+  const pins = backup.meta.settings.pinnedPageIds?.length ? backup : current;
+  const { pinnedPageIds, pinnedUrls, pinnedGroups } = pins.meta.settings;
   return {
     meta: {
       ...backup.meta,
       notes: backup.meta.notes.map((n) => ({ ...n, updatedAt: now, titleUpdatedAt: now })),
       settings: {
         ...backup.meta.settings,
+        pinnedPageIds,
+        pinnedUrls,
+        pinnedGroups,
         localOnly: current.meta.settings.localOnly,
         syncPending: current.meta.settings.syncPending,
       },
@@ -237,6 +257,7 @@ function sanitizeSettings(raw: unknown): AppSettings {
     zenAnchor: typeof obj.zenAnchor === 'string' ? obj.zenAnchor.slice(0, MAX_ZEN_ANCHOR_LENGTH) : '',
     zenShowQuoteFallback: Boolean(obj.zenShowQuoteFallback),
     pinnedPageIds: sanitizeStringArray(obj.pinnedPageIds),
+    pinnedUrls: sanitizePinnedUrls(obj.pinnedUrls, obj.pinnedPageIds),
     enablePinnedGroups:
       obj.enablePinnedGroups === undefined ? true : Boolean(obj.enablePinnedGroups),
     pinnedGroupsLayout:
@@ -394,6 +415,7 @@ export function createDefaultState(): PunctaState {
     zenAnchor: '',
     zenShowQuoteFallback: false,
     pinnedPageIds: [],
+    pinnedUrls: {},
     enablePinnedGroups: true,
     pinnedGroupsLayout: 'rail',
     pinnedRailSide: 'left',
@@ -714,6 +736,7 @@ function withDeviceSettings(state: PunctaState, device?: AppSettings): PunctaSta
       settings: {
         ...state.meta.settings,
         pinnedPageIds: device?.pinnedPageIds ?? [],
+        pinnedUrls: device?.pinnedUrls ?? {},
         pinnedGroups: device?.pinnedGroups ?? [],
         localOnly: device?.localOnly ?? false,
         syncPending: false,

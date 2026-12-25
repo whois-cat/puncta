@@ -251,11 +251,13 @@ describe('writing to Chrome Sync', () => {
   it('keeps bookmark ids and Local-only mode on this device', async () => {
     const mine = userState('n', Date.now() - HOUR);
     mine.meta.settings.pinnedPageIds = ['57'];
+    mine.meta.settings.pinnedUrls = { '57': 'https://private.example/' };
     mine.meta.settings.pinnedGroups = [{ id: 'g', name: 'Dev', itemIds: ['57'] }];
     local.replace(flat(mine));
     const tab = await openTab();
     await settle();
     expect(sync.meta().settings.pinnedPageIds).toEqual([]);
+    expect(JSON.stringify(await sync.get())).not.toContain('private.example');
 
     const theirs = userState('n', Date.now() + 1000);
     theirs.meta.settings.pinnedPageIds = ['999'];
@@ -264,6 +266,7 @@ describe('writing to Chrome Sync', () => {
     await settle();
     expect(tab.state.meta.settings.theme).toBe('dark');
     expect(tab.state.meta.settings.pinnedPageIds).toEqual(['57']);
+    expect(tab.state.meta.settings.pinnedUrls).toEqual({ '57': 'https://private.example/' });
     expect(tab.state.meta.settings.pinnedGroups).toHaveLength(1);
   });
 
@@ -668,7 +671,9 @@ describe('restoring a backup', () => {
     cloud.meta.notes[0].titleUpdatedAt = Date.now() - HOUR;
     cloud.meta.settings.localOnly = true;
 
+    cloud.meta.settings.pinnedPageIds = ['57'];
     const restored = restoreBackup(cloud, backup);
+    expect(restored.meta.settings.pinnedPageIds).toEqual(['57']);
     expect(restored.meta.settings.localOnly).toBe(true);
     const note = mergeRemoteState(restored, cloud, false).meta.notes[0];
     expect(note.title).toBe('Old name');

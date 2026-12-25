@@ -1,4 +1,4 @@
-import type { BookmarkGroup } from '../types';
+import type { AppSettings, BookmarkGroup } from '../types';
 import type { BookmarkLink } from './chromeBookmarks';
 
 export const MAX_PINNED_GROUPS = 20;
@@ -107,6 +107,65 @@ export function removePinFromAllGroups(
       ? { ...g, itemIds: g.itemIds.filter((id) => id !== pageId) }
       : g
   );
+}
+
+type PinSettings = Pick<AppSettings, 'pinnedPageIds' | 'pinnedGroups' | 'pinnedUrls'>;
+
+/**
+ * Chrome gives bookmarks new ids when it downloads them again, e.g. after signing in. Finds such
+ * pins by URL and remembers URLs of the current ones. A pin that is nowhere to be found stays:
+ * its bookmark may still be on the way. Returns null if there is nothing to change.
+ */
+export function reconcilePins(
+  settings: PinSettings,
+  links: readonly BookmarkLink[]
+): Required<PinSettings> | null {
+  const pins = settings.pinnedPageIds ?? [];
+  if (pins.length === 0 || links.length === 0) return null;
+  const urls = settings.pinnedUrls ?? {};
+  const byId = new Map(links.map((l) => [l.id, l]));
+  const taken = new Set<string>();
+  const resolved = new Map<string, string>();
+  const take = (pin: string, link: BookmarkLink | undefined) => {
+    if (!link || taken.has(link.id)) return;
+    taken.add(link.id);
+    resolved.set(pin, link.id);
+  };
+
+  // Same id and URL first, then the URL under another id, then an id whose URL was edited
+  for (const pin of pins) {
+    const link = byId.get(pin);
+    if (link && (urls[pin] === undefined || urls[pin] === link.url)) take(pin, link);
+  }
+  for (const pin of pins) {
+    if (resolved.has(pin) || urls[pin] === undefined) continue;
+    take(pin, links.find((l) => l.url === urls[pin] && !taken.has(l.id)));
+  }
+  for (const pin of pins) {
+    if (!resolved.has(pin)) take(pin, byId.get(pin));
+  }
+
+  const pinnedPageIds: string[] = [];
+  const pinnedUrls: Record<string, string> = {};
+  for (const pin of pins) {
+    const id = resolved.get(pin) ?? pin;
+    if (pinnedPageIds.includes(id) || (!resolved.has(pin) && taken.has(id))) continue;
+    pinnedPageIds.push(id);
+    const url = resolved.has(pin) ? byId.get(id)?.url : urls[pin];
+    if (url !== undefined) pinnedUrls[id] = url;
+  }
+
+  const sameIds = pinnedPageIds.length === pins.length && pins.every((p, i) => p === pinnedPageIds[i]);
+  const sameUrls =
+    Object.keys(urls).length === Object.keys(pinnedUrls).length &&
+    Object.entries(pinnedUrls).every(([id, url]) => urls[id] === url);
+  if (sameIds && sameUrls) return null;
+
+  const pinnedGroups = (settings.pinnedGroups ?? []).map((g) => ({
+    ...g,
+    itemIds: Array.from(new Set(g.itemIds.map((id) => resolved.get(id) ?? id))),
+  }));
+  return { pinnedPageIds, pinnedUrls, pinnedGroups };
 }
 
 export function getPinGroupId(

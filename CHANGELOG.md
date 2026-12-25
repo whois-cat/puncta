@@ -2,6 +2,13 @@
 
 ## 1.1.3
 
+### Fixed
+
+- A pinned page stays pinned after you save or move it into a folder.
+- Pins find their pages again when Chrome gives bookmarks new ids, for example after you sign in.
+- Restoring a backup without pins keeps the pins you have.
+- Bookmarks refresh when you come back to a tab.
+
 ### Changed
 
 - New starter notes for a first launch, with more jokes and examples of formatting. Your own notes stay as they are.
