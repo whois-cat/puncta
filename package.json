@@ -3,7 +3,7 @@
   "version": "1.1.3",
   "license": "MIT",
   "type": "module",
-  "description": "Close your mental tabs. A calm, ADHD-friendly new tab: brain dumps, routines, a focus timer, tidy bookmarks. No account, no ads.",
+  "description": "Close your mental tabs. A calm, ADHD-friendly new tab: notes, routines, focus timer, bookmarks. Free, open source, no account.",
   "homepage": "https://github.com/whois-cat/puncta",
   "repository": {
     "type": "git",

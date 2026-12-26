@@ -3,6 +3,7 @@
   <h1>Puncta</h1>
   <p><strong>Close your mental tabs.</strong><br/>
   A quiet new tab for loud brains. I have ADHD and built it for my own impulses first.</p>
+  <p>Free and open source. No account, no ads, no tracking.</p>
 
   <p>
     <a href="https://github.com/whois-cat/puncta/actions/workflows/ci.yml"><img src="https://github.com/whois-cat/puncta/actions/workflows/ci.yml/badge.svg" alt="CI status" /></a>
@@ -121,9 +122,11 @@ Forgot to switch your keyboard language? The combos still work.
 
 ## Where your data lives
 
-In your browser. Puncta has no server, no account, no ads and no tracking. I can't see your notes, and I'd like to keep it that way.
+On your device first. Puncta has no server and no sign-up, so I can't read your notes. It works offline too.
 
-Want them on your other devices? Chrome sync can carry them through your google account. Puncta asks on first launch and sends nothing until you answer. Changed your mind? Turn on **local-only mode** in settings → data.
+Don't take my word for it: the code is open, and you can build the extension yourself.
+
+Want them on your other devices? That part is optional: chrome sync can carry them through the google account you already use in chrome. Puncta asks on first launch and sends nothing until you answer. Changed your mind? Turn on **local-only mode** in settings → data.
 
 | Permission | When | Why |
 | --- | --- | --- |
@@ -160,6 +163,7 @@ flowchart LR
 
 If you like reading code:
 
+- **Local-first.** Your device holds the main copy. Chrome sync is an optional extra, and your notes export to plain `.md`.
 - **The network is off, not just unused.** The CSP sets `connect-src 'none'`, so the browser itself blocks requests from puncta's code.
 - **Sync that doesn't eat notes.** Read, merge, then write. Edits are compared per sheet, and a daily reset never counts as an edit. The two-device horror stories live in [`tests/hybridStorage.test.ts`](tests/hybridStorage.test.ts).
 - **Markdown survives the round trip.** Tested on 3,000 random mixes of styles and punctuation. `C:\Users` stays `C:\Users`.

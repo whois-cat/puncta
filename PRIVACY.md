@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**Last updated:** December 25, 2026
+**Last updated:** December 26, 2026
 
 The short version: Puncta has no server. We don't receive your data, so we can't read, sell or share it.
 
@@ -53,4 +53,4 @@ Puncta uses your data only for the features described here. Its use of informati
 
 ## Questions
 
-Open an [issue](https://github.com/whois-cat/puncta/issues) or use the contact on the Chrome Web Store page. The [source code](https://github.com/whois-cat/puncta) is public, so you can check all of this yourself.
+Open an [issue](https://github.com/whois-cat/puncta/issues). Issues are public, so please don't include personal data. Puncta is open source, so you can check all of this in the [code](https://github.com/whois-cat/puncta).
