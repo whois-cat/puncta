@@ -13,6 +13,7 @@
 
 - New starter notes for a first launch, with more jokes and examples of formatting. Your own notes stay as they are.
 - Shorter extension description.
+- Added OpenClaw, Hermes, Mistral, NotebookLM (AI) and LeetCode (Dev) to offline starter bookmark groups.
 
 ## 1.1.2
 

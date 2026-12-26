@@ -217,10 +217,17 @@ const STARTER_RULES: readonly StarterRule[] = [
   {
     id: 'pg_ai',
     name: 'AI',
-    match: (host, _path, title) =>
-      /(^|\.)(chatgpt\.com|openai\.com|claude\.ai|anthropic\.com|gemini\.google\.com|perplexity\.ai|poe\.com|aistudio\.google\.com|grok\.com|deepseek\.com|huggingface\.co|midjourney\.com)$/i.test(
-        host
-      ) || /\b(chatgpt|claude|gemini|perplexity|deepseek|copilot)\b/i.test(title),
+    match: (host, _path, title) => {
+      if (/(^|\.)hermes\.com$/i.test(host)) return false;
+      return (
+        /(^|\.)(chatgpt\.com|openai\.com|claude\.ai|anthropic\.com|gemini\.google\.com|notebooklm\.google\.com|perplexity\.ai|poe\.com|aistudio\.google\.com|grok\.com|deepseek\.com|huggingface\.co|midjourney\.com|mistral\.ai|nousresearch\.com|openclaw\.(ai|dev|io|org|com))$/i.test(
+          host
+        ) ||
+        /\b(chatgpt|claude|gemini|notebooklm|perplexity|deepseek|copilot|mistral|openclaw|hermes)\b/i.test(
+          title
+        )
+      );
+    },
   },
   {
     id: 'pg_mail',
@@ -236,7 +243,7 @@ const STARTER_RULES: readonly StarterRule[] = [
     id: 'pg_dev',
     name: 'Dev',
     match: (host) =>
-      /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|linear\.app|vercel\.com|cloudflare\.com|console\.aws\.amazon\.com|aws\.amazon\.com|stackoverflow\.com|figma\.com|notion\.so|datadoghq\.com|grafana\.com)$/i.test(
+      /(^|\.)(github\.com|gitlab\.com|bitbucket\.org|linear\.app|vercel\.com|cloudflare\.com|console\.aws\.amazon\.com|aws\.amazon\.com|stackoverflow\.com|figma\.com|notion\.so|datadoghq\.com|grafana\.com|leetcode\.com)$/i.test(
         host
       ),
   },

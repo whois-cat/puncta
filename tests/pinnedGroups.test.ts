@@ -127,12 +127,18 @@ describe('pinnedGroups helpers', () => {
       makeSite('10', 'YouTube', 'https://www.youtube.com/'),
       makeSite('11', 'ChatGPT', 'https://chatgpt.com/'),
       makeSite('12', 'Claude', 'https://claude.ai/'),
+      makeSite('13', 'OpenClaw', 'http://localhost:3000/'),
+      makeSite('14', 'Hermes', 'https://hermes.nousresearch.com/'),
+      makeSite('15', 'Mistral', 'https://chat.mistral.ai/'),
+      makeSite('16', 'Notebook', 'https://notebooklm.google.com/'),
+      makeSite('17', 'Hermès Paris', 'https://www.hermes.com/'),
+      makeSite('18', 'LeetCode', 'https://leetcode.com/'),
     ];
     const starter = buildStarterPinnedGroups(extended);
     expect(starter.map((g) => g.name)).toEqual(['AI', 'Mail', 'Dev', 'Shop', 'Social', 'Media']);
-    expect(starter.find((g) => g.name === 'AI')?.itemIds).toEqual(['11', '12']);
+    expect(starter.find((g) => g.name === 'AI')?.itemIds).toEqual(['11', '12', '13', '14', '15', '16']);
     expect(starter.find((g) => g.name === 'Mail')?.itemIds).toEqual(['3', '7']);
-    expect(starter.find((g) => g.name === 'Dev')?.itemIds).toEqual(['8']);
+    expect(starter.find((g) => g.name === 'Dev')?.itemIds).toEqual(['8', '18']);
     expect(starter.find((g) => g.name === 'Shop')?.itemIds).toEqual(['4']);
     expect(starter.find((g) => g.name === 'Social')?.itemIds).toEqual(['9']);
     expect(starter.find((g) => g.name === 'Media')?.itemIds).toEqual(['10']);

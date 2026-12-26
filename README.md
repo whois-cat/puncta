@@ -77,7 +77,7 @@ These four are there from the start. Rename them, delete them, add your own. Sev
     <td align="center" width="50%"><img src="docs/media/notes-dark.png" alt="notes, dark theme" /><br/><sub>Same notes at 2am</sub></td>
   </tr>
   <tr>
-    <td align="center" width="50%"><img src="docs/media/bookmarks-light.png" alt="bookmarks board" /><br/><sub>Bookmarks (yours will have real site icons)</sub></td>
+    <td align="center" width="50%"><img src="docs/media/bookmarks-light.png" alt="bookmarks board" /><br/><sub>Bookmarks</sub></td>
     <td align="center" width="50%"><img src="docs/media/hide-all-focus.png" alt="focus timer and a year of dots" /><br/><sub>Hide all, with sample dots</sub></td>
   </tr>
 </table>
