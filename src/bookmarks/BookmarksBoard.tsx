@@ -329,7 +329,11 @@ const PagesGlyph: React.FC = () => (
  * When unavailable or failed, renders a crisp neutral outline globe SVG.
  * Firefox gives extensions no favicons, so there every site gets a colored letter tile.
  */
-const OriginalFavicon: React.FC<{ url: string; size?: number }> = ({ url, size = 24 }) => {
+const OriginalFavicon: React.FC<{ url: string; title: string; size?: number }> = ({
+  url,
+  title,
+  size = 24,
+}) => {
   const [failed, setFailed] = useState(false);
   const src = getLocalFaviconUrl(url, 64);
 
@@ -338,7 +342,7 @@ const OriginalFavicon: React.FC<{ url: string; size?: number }> = ({ url, size =
   }, [url]);
 
   if (IS_FIREFOX) {
-    const { letter, color } = letterIconFor(url);
+    const { letter, color } = letterIconFor(url, title);
     return (
       <span
         className="craft-favicon-slot craft-favicon-letter"
@@ -480,7 +484,7 @@ const SubfolderBlock: React.FC<SubfolderBlockProps> = ({
                       }}
                     >
                       <span className="craft-sheet-link-fav">
-                        <OriginalFavicon url={link.url} size={24} />
+                        <OriginalFavicon url={link.url} title={link.title} size={24} />
                       </span>
                       <span className="craft-sheet-link-text">
                         <span className="craft-sheet-link-title">{link.title}</span>
@@ -815,7 +819,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
           }}
         >
           <span className="craft-pinned-tile">
-            <OriginalFavicon url={site.url} size={faviconSize} />
+            <OriginalFavicon url={site.url} title={site.title} size={faviconSize} />
           </span>
           <span className="craft-pinned-label">{site.title}</span>
         </a>
@@ -2456,7 +2460,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                         }}
                       >
                         <span className="craft-pinned-tile">
-                          <OriginalFavicon url={site.url} size={30} />
+                          <OriginalFavicon url={site.url} title={site.title} size={30} />
                         </span>
                         <span className="craft-pinned-label">{site.title}</span>
                       </a>
@@ -2553,7 +2557,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                       }}
                     >
                       <span className="craft-page-logo">
-                        <OriginalFavicon url={site.url} size={18} />
+                        <OriginalFavicon url={site.url} title={site.title} size={18} />
                       </span>
                       <span className="craft-page-info">
                         <span className="craft-page-name">{site.title}</span>
@@ -2742,7 +2746,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                         <span className="craft-folder-favs" aria-hidden="true">
                           {previewLinks.map((link) => (
                             <span key={link.id} className="craft-folder-fav-pip">
-                              <OriginalFavicon url={link.url} size={13} />
+                              <OriginalFavicon url={link.url} title={link.title} size={13} />
                             </span>
                           ))}
                         </span>
@@ -2858,7 +2862,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                   }}
                 >
                   <span className="craft-sheet-link-fav">
-                    <OriginalFavicon url={link.url} size={20} />
+                    <OriginalFavicon url={link.url} title={link.title} size={20} />
                   </span>
                   <span className="craft-sheet-link-text">
                     <span className="craft-sheet-link-title">{link.title}</span>
@@ -3173,7 +3177,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                           }}
                         >
                           <span className="craft-sheet-link-fav">
-                            <OriginalFavicon url={link.url} size={24} />
+                            <OriginalFavicon url={link.url} title={link.title} size={24} />
                           </span>
                           <span className="craft-sheet-link-text">
                             <span className="craft-sheet-link-title">{link.title}</span>

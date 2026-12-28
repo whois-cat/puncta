@@ -97,9 +97,20 @@ describe('Firefox build', () => {
 });
 
 describe('letter icons', () => {
-  it('uses the first letter of the site and keeps its color stable', () => {
-    expect(letterIconFor('https://www.wikipedia.org/a').letter).toBe('W');
-    expect(letterIconFor('https://www.wikipedia.org/a')).toEqual(letterIconFor('https://wikipedia.org/b'));
-    expect(letterIconFor('not a url').letter).toBe('?');
+  it('takes the letter from the title, not from the address', () => {
+    expect(letterIconFor('https://mail.google.com/', 'Gmail').letter).toBe('G');
+    expect(letterIconFor('https://open.spotify.com/', ' spotify').letter).toBe('S');
+    expect(letterIconFor('https://mail.example/', '«Почта»').letter).toBe('П');
+  });
+
+  it('falls back to the site, then to a question mark', () => {
+    expect(letterIconFor('https://www.wikipedia.org/', '').letter).toBe('W');
+    expect(letterIconFor('not a url', '...').letter).toBe('?');
+  });
+
+  it('gives one site one color, whatever the page', () => {
+    expect(letterIconFor('https://www.wikipedia.org/a', 'Cats').color).toBe(
+      letterIconFor('https://wikipedia.org/b', 'Dogs').color
+    );
   });
 });
