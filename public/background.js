@@ -205,3 +205,13 @@ if (chrome.runtime && chrome.runtime.onStartup) {
     reconcilePomodoroOnStartup().catch(() => {});
   });
 }
+
+// Firefox only: a closing tab hands over its last edit here, see handOverUnconfirmed().
+// Only Puncta's own pages can send this message.
+if (chrome.runtime && chrome.runtime.onMessage) {
+  chrome.runtime.onMessage.addListener((message) => {
+    if (message && message.type === 'puncta-save' && message.items) {
+      chrome.storage.local.set(message.items).catch(() => {});
+    }
+  });
+}

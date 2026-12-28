@@ -36,7 +36,7 @@ import {
   parseNoteChunkKey,
   reassembleNoteFromStorage,
 } from './syncChunker';
-import { SYNC_NAME } from '../utils/browser';
+import { IS_FIREFOX, SYNC_NAME } from '../utils/browser';
 
 const LOCAL_FALLBACK_KEY = 'puncta_fallback_state_v1';
 const SYNC_OVERFLOW_STORAGE_KEY = 'puncta_sync_overflow_v1';
@@ -1037,6 +1037,8 @@ export class HybridStorageManager {
   private syncOverflow = false;
   /** What chrome.storage.local held when this tab last read or wrote it. */
   private savedState: PunctaState | null = null;
+  /** The newest edit made in this tab that storage has not confirmed yet. */
+  private unconfirmedState: PunctaState | null = null;
   private incompleteFirstSeen = new Map<string, number>();
   private localWriteQueue: Promise<void> = Promise.resolve();
   private syncWriteQueue: Promise<void> = Promise.resolve();
@@ -1263,6 +1265,7 @@ export class HybridStorageManager {
     if (typeof window !== 'undefined') {
       this.pageHideListener = () => {
         this.flushNow();
+        this.handOverUnconfirmed();
       };
       window.addEventListener('pagehide', this.pageHideListener);
     }
@@ -1315,6 +1318,7 @@ export class HybridStorageManager {
         chrome.storage.local.set(flattenStateToStorage(state, this.savedState)).then(
           () => {
             this.savedState = state;
+            this.confirmSaved(state);
             this.onLocalSaveFailed?.(false);
           },
           () => this.onLocalSaveFailed?.(true)
@@ -1331,6 +1335,21 @@ export class HybridStorageManager {
     ) {
       void this.flushToChromeSync(state);
     }
+  }
+
+  private confirmSaved(state: PunctaState): void {
+    const waiting = this.unconfirmedState;
+    if (waiting && waiting.meta.updatedAt <= state.meta.updatedAt) this.unconfirmedState = null;
+  }
+
+  /**
+   * Firefox drops storage writes of a page that is going away, so the last words typed before
+   * closing a tab would be lost. The background script outlives the page and saves them instead.
+   */
+  private handOverUnconfirmed(): void {
+    if (!IS_FIREFOX || !this.unconfirmedState || !this.latestState || !hasChromeStorage()) return;
+    const items = flattenStateToStorage(this.latestState, this.savedState);
+    chrome.runtime.sendMessage({ type: 'puncta-save', items }).catch(() => {});
   }
 
   unsubscribe(): void {
@@ -1366,6 +1385,7 @@ export class HybridStorageManager {
       },
     };
     this.latestState = stamped;
+    this.unconfirmedState = stamped;
     syncThemeCache(stamped.meta.settings);
 
     const bytesUsed = estimateTotalBytes(flattenStateToStorage(stamped));
@@ -1459,6 +1479,7 @@ export class HybridStorageManager {
       // Write new chunks first so an interrupted write never leaves meta pointing to deleted chunks
       await chrome.storage.local.set(flat);
       this.savedState = state;
+      this.confirmSaved(state);
       this.onLocalSaveFailed?.(false);
       if (this.latestState && this.latestState.meta.updatedAt > state.meta.updatedAt) {
         return;
