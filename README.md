@@ -48,7 +48,7 @@ It won't fix your brain. It just makes the way back shorter.
 
 **Dots, not streaks.** Every finished task is a yellow dot, and a year of them fits on one screen. Skip a week and you lose nothing. The old dots stay.
 
-**Bookmarks you'll actually find again.** Search, pin, group and tidy what you already have in chrome. Optional, off until you allow it.
+**Bookmarks you'll actually find again.** Search, pin, group and tidy what you already have in your browser. Optional, off until you allow it.
 
 **Notes you can take with you.** Export to obsidian or any folder as plain `.md`. If you edited a file there yourself, puncta won't touch it and saves a copy next to it.
 
@@ -90,6 +90,8 @@ These four are there from the start. Rename them, delete them, add your own. Sev
 
 Needs chrome 116 or newer.
 
+**Firefox 140 or newer:** on its way to Mozilla's add-on store. Until it gets there, you can [build it and load it for one session](CONTRIBUTING.md#firefox).
+
 **Updating:** save a backup in settings → data, put the new files into the same folder, then hit reload in `chrome://extensions`. Keep the folder where it is: chrome treats a moved one as a new extension, with empty notes.
 
 <details>
@@ -104,6 +106,8 @@ npm ci
 npm test
 npm run build    # unpacked extension in dist/
 npm run zip      # the release archive
+
+npm run build:firefox    # the same for firefox, in dist-firefox/
 ```
 
 </details>
@@ -126,13 +130,13 @@ On your device first. Puncta has no server and no sign-up, so I can't read your 
 
 Don't take my word for it: the code is open, and you can build the extension yourself.
 
-Want them on your other devices? That part is optional: chrome sync can carry them through the google account you already use in chrome. Puncta asks on first launch and sends nothing until you answer. Changed your mind? Turn on **local-only mode** in settings → data.
+Want them on your other devices? That part is optional: your browser's own sync can carry them, through your google account in chrome or your mozilla account in firefox. Puncta asks on first launch and sends nothing until you answer. Changed your mind? Turn on **local-only mode** in settings → data.
 
 | Permission | When | Why |
 | --- | --- | --- |
 | `storage` | Always | Saves notes, settings and stats |
 | `alarms` | Always | Ends the timer on time, even with the tab closed |
-| `bookmarks`, `favicon` | If you allow bookmarks | Shows and edits your bookmarks, with icons from chrome's own cache |
+| `bookmarks`, `favicon` | If you allow bookmarks | Shows and edits your bookmarks, with icons from chrome's own cache. Firefox has no `favicon`, so you get colored letters there |
 | `notifications` | If you turn on alerts | Tells you the timer is done |
 
 The long version: [privacy policy](PRIVACY.md).
@@ -141,7 +145,8 @@ The long version: [privacy policy](PRIVACY.md).
 
 Better to know now than after an hour of setting it up:
 
-- **Desktop chrome only.** No phone app.
+- **Desktop chrome and firefox only.** No phone app. The two don't sync with each other, but a backup file moves your notes across.
+- **Firefox gets a little less.** Letters instead of site icons, and no folder export. Single `.md` files still work.
 - **No reminders or due dates.** The only thing that pings you is the timer, and only if you ask it to.
 - **No teamwork.** It's your head, not a shared doc.
 - **One sheet, two devices, both offline?** The later edit wins. There's no line-by-line merge.
@@ -154,8 +159,8 @@ Small codebase, strict TypeScript. At runtime it's just React and the TipTap edi
 ```mermaid
 flowchart LR
   UI["new tab UI"] --> Storage["storage manager"]
-  UI --> BM["chrome bookmarks"]
-  UI --> Pomo["pomodoro + service worker"]
+  UI --> BM["browser bookmarks"]
+  UI --> Pomo["pomodoro + background script"]
   Storage --> Local["storage.local<br/>source of truth"]
   Storage -. "optional" .-> Sync["storage.sync"]
   UI -. "on click" .-> Vault["obsidian / any folder"]
@@ -163,7 +168,7 @@ flowchart LR
 
 If you like reading code:
 
-- **Local-first.** Your device holds the main copy. Chrome sync is an optional extra, and your notes export to plain `.md`.
+- **Local-first.** Your device holds the main copy. Browser sync is an optional extra, and your notes export to plain `.md`.
 - **The network is off, not just unused.** The CSP sets `connect-src 'none'`, so the browser itself blocks requests from puncta's code.
 - **Sync that doesn't eat notes.** Read, merge, then write. Edits are compared per sheet, and a daily reset never counts as an edit. The two-device horror stories live in [`tests/hybridStorage.test.ts`](tests/hybridStorage.test.ts).
 - **Markdown survives the round trip.** Tested on 3,000 random mixes of styles and punctuation. `C:\Users` stays `C:\Users`.

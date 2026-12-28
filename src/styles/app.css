@@ -2515,6 +2515,15 @@ input[type='search']::-webkit-search-cancel-button {
   display: block;
 }
 
+/* Firefox build: no favicon API, so sites get a letter instead */
+.craft-favicon-letter {
+  border-radius: 24%;
+  color: #fff;
+  font-weight: 650;
+  line-height: 1;
+  user-select: none;
+}
+
 /* Section 1: Pinned — Compact Horizontal Frosted Glass Shelf */
 .craft-pinned-shelf {
   display: inline-flex;

@@ -1,8 +1,10 @@
 # Privacy Policy
 
-**Last updated:** December 26, 2026
+**Last updated:** December 28, 2026
 
 The short version: Puncta has no server. We don't receive your data, so we can't read, sell or share it.
+
+This policy covers Puncta for Chrome and for Firefox. In Firefox, "Chrome Sync" below means Firefox Sync; the differences are listed under [Firefox](#firefox).
 
 ## What Puncta stores
 
@@ -27,12 +29,18 @@ To keep everything on one device, choose **Keep on this device**, or turn on **L
 
 Chrome Sync holds up to 100 KB. If your notes outgrow it, Puncta keeps saving on your device and pauses syncing.
 
+## Firefox
+
+With syncing on, if you're signed in to Firefox with add-on sync enabled, Mozilla copies the same data between your own devices through your Mozilla account. [Mozilla's Privacy Policy](https://www.mozilla.org/privacy/firefox/) covers that copy. We have no access to it. Puncta asks first in Firefox too, and Local-only mode works the same way.
+
+Firefox has no `favicon` permission. Puncta draws a letter for each site and loads no icons. Folder export isn't available in Firefox.
+
 ## Permissions
 
 - **`storage`** saves the data listed above.
 - **`alarms`** ends the focus timer on time, even when the tab is closed.
-- **`bookmarks`** (optional) lets you view, search, open, add, edit, move and delete your Chrome bookmarks inside Puncta. We ask only when you open that view. Puncta doesn't send them anywhere. If you turn a bookmark into a task, it becomes part of your notes.
-- **`favicon`** (optional) shows site icons from Chrome's local cache. We ask for it together with `bookmarks`.
+- **`bookmarks`** (optional) lets you view, search, open, add, edit, move and delete your browser bookmarks inside Puncta. We ask only when you open that view. Puncta doesn't send them anywhere. If you turn a bookmark into a task, it becomes part of your notes.
+- **`favicon`** (optional, Chrome only) shows site icons from Chrome's local cache. We ask for it together with `bookmarks`.
 - **`notifications`** (optional) tells you when a timer ends. We ask only when you turn alerts on.
 
 ## Network
@@ -45,7 +53,7 @@ Exports and backups happen only when you click the button. The files go where yo
 
 ## Deleting your data
 
-Removing Puncta from Chrome deletes what it stored on that device. Exported files stay where you saved them. For the synced copy, see Chrome Sync above.
+Removing Puncta from the browser deletes what it stored on that device. Exported files stay where you saved them. For the synced copy, see Chrome Sync above.
 
 ## Limited use
 

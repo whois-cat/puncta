@@ -28,6 +28,7 @@ import {
   pickAndExportToFolder,
   syncToSavedFolder,
 } from '../storage/folderSync';
+import { BROWSER_NAME, SYNC_NAME } from '../utils/browser';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -260,15 +261,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setNotifHint(null);
 
     try {
-      let granted = await hasNotificationsPermission();
-      if (!granted) {
-        const res = await requestNotificationsPermissionDetailed();
-        granted = res.granted;
-        if (!granted) {
+      // Ask first, with nothing awaited before it: Firefox only allows this right inside the click.
+      // When the permission is already there, the browser says yes without a prompt.
+      const res = await requestNotificationsPermissionDetailed();
+      if (!res.granted) {
+        if (!(await hasNotificationsPermission())) {
           setNotifPermGranted(false);
           if (res.denied) {
             setNotifHint(
-              'Notifications were denied. Enable alerts for Chrome in browser or system settings.'
+              `Notifications were denied. Enable alerts for ${BROWSER_NAME} in browser or system settings.`
             );
           } else if (res.error) {
             setNotifHint(`Could not enable notifications: ${res.error}`);
@@ -329,7 +330,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (typeof reader.result === 'string') {
         const imported = onImportMarkdown(reader.result);
         if (imported && isLargeForSync) {
-          const warnMsg = `Imported ${sizeKb} KB. Chrome Sync holds 100 KB, so large notes may stay on this device.`;
+          const warnMsg = `Imported ${sizeKb} KB. ${SYNC_NAME} holds 100 KB, so large notes may stay on this device.`;
           setImportWarning(warnMsg);
           onNotify(warnMsg);
         }
@@ -804,7 +805,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <span className="settings-row-title">Local-only mode</span>
                       <span className="settings-row-desc">
-                        Keep everything on this device and turn off Chrome Sync
+                        Keep everything on this device and turn off {SYNC_NAME}
                       </span>
                     </div>
                     <ToggleSwitch
@@ -817,7 +818,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="settings-row settings-row--stack">
                     <div className="settings-quota-head">
                       <span className="settings-row-title">
-                        {isLocalOnlyStatus ? 'Local storage' : 'Chrome Sync quota'}
+                        {isLocalOnlyStatus ? 'Local storage' : `${SYNC_NAME} quota`}
                       </span>
                       <span className="settings-row-desc">
                         {localOnly ? `${usedKb} KB` : `${usedKb} / ${quotaKb} KB (${pct}%)`}
@@ -963,7 +964,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <span className={`settings-status-dot${isLocalOnlyStatus ? ' is-local' : ''}`} />
             {isLocalOnlyStatus
               ? `Local-only · ${usedKb} KB`
-              : `Chrome Sync · ${usedKb} / ${quotaKb} KB`}
+              : `${SYNC_NAME} · ${usedKb} / ${quotaKb} KB`}
           </span>
           {vaultFolderName ? (
             <button

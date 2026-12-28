@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+### Added
+
+- Puncta for Firefox 140 and newer. Same notes, routines, timer and bookmarks, synced through your Mozilla account if you agree to it.
+- In Firefox, sites get a colored letter instead of an icon: Firefox doesn't share site icons with extensions. Folder export isn't available there either, but single `.md` files and backups are.
+
 ## 1.1.3
 
 ### Fixed

@@ -31,6 +31,8 @@ import {
   renamePinnedGroup,
   reorderPinnedGroup,
 } from './pinnedGroups';
+import { BROWSER_NAME, IS_FIREFOX } from '../utils/browser';
+import { letterIconFor } from './letterIcon';
 
 interface BookmarksBoardProps {
   hasPermission: boolean;
@@ -324,8 +326,8 @@ const PagesGlyph: React.FC = () => (
 
 /**
  * Renders Chrome's local 64px Retina favicon at the requested size.
- * When unavailable or failed, renders a crisp neutral outline globe SVG
- * (zero fake colored-square letter boxes).
+ * When unavailable or failed, renders a crisp neutral outline globe SVG.
+ * Firefox gives extensions no favicons, so there every site gets a colored letter tile.
  */
 const OriginalFavicon: React.FC<{ url: string; size?: number }> = ({ url, size = 24 }) => {
   const [failed, setFailed] = useState(false);
@@ -334,6 +336,19 @@ const OriginalFavicon: React.FC<{ url: string; size?: number }> = ({ url, size =
   useEffect(() => {
     setFailed(false);
   }, [url]);
+
+  if (IS_FIREFOX) {
+    const { letter, color } = letterIconFor(url);
+    return (
+      <span
+        className="craft-favicon-slot craft-favicon-letter"
+        style={{ width: size, height: size, fontSize: size * 0.6, backgroundColor: color }}
+        aria-hidden="true"
+      >
+        {letter}
+      </span>
+    );
+  }
 
   if (!src || failed) {
     return (
@@ -1060,14 +1075,14 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
       if (moved) {
         onNotify(
           folder.onBookmarksBar
-            ? `"${folder.title}" moved off Chrome bar`
-            : `"${folder.title}" shown on Chrome bar`
+            ? `"${folder.title}" moved off ${BROWSER_NAME} bar`
+            : `"${folder.title}" shown on ${BROWSER_NAME} bar`
         );
       } else {
         onNotify(`Could not move "${folder.title}"`);
       }
     } catch {
-      onNotify(`Chrome blocked moving "${folder.title}"`);
+      onNotify(`${BROWSER_NAME} blocked moving "${folder.title}"`);
     }
   };
 
@@ -1078,14 +1093,14 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
       if (moved) {
         onNotify(
           site.onBookmarksBar
-            ? `"${site.title}" moved off Chrome bar`
-            : `"${site.title}" shown on Chrome bar`
+            ? `"${site.title}" moved off ${BROWSER_NAME} bar`
+            : `"${site.title}" shown on ${BROWSER_NAME} bar`
         );
       } else {
         onNotify(`Could not move "${site.title}"`);
       }
     } catch {
-      onNotify(`Chrome blocked moving "${site.title}"`);
+      onNotify(`${BROWSER_NAME} blocked moving "${site.title}"`);
     }
   };
 
@@ -1341,7 +1356,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
           </div>
           <h2>Bring your bookmarks along</h2>
           <p>
-            Search, pin and tidy the bookmarks you already have. They stay in Chrome, and Puncta
+            Search, pin and tidy the bookmarks you already have. They stay in {BROWSER_NAME}, and Puncta
             never sends them anywhere.
           </p>
           <div className="bm-permission-actions">
@@ -1362,7 +1377,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
     const what = mode === 'all' ? 'everything' : 'all folders';
     if (
       !window.confirm(
-        `Move ${what} from the Chrome bar to Other bookmarks? Nothing gets deleted, but moving it back is manual.`
+        `Move ${what} from the ${BROWSER_NAME} bar to Other bookmarks? Nothing gets deleted, but moving it back is manual.`
       )
     ) {
       return;
@@ -1376,17 +1391,17 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
         if (movedFolders > 0) parts.push(`${movedFolders} folder${movedFolders === 1 ? '' : 's'}`);
         if (movedSites > 0) parts.push(`${movedSites} page${movedSites === 1 ? '' : 's'}`);
         onNotify(
-          `Moved ${parts.join(' and ')} off Chrome bar${failed > 0 ? ` (${failed} skipped)` : ''}`
+          `Moved ${parts.join(' and ')} off ${BROWSER_NAME} bar${failed > 0 ? ` (${failed} skipped)` : ''}`
         );
       } else if (failed > 0) {
-        onNotify('Chrome blocked moving these bookmarks');
+        onNotify(`${BROWSER_NAME} blocked moving these bookmarks`);
       } else {
         onNotify(
-          mode === 'all' ? 'Chrome bar is already empty' : 'No folders on Chrome bar to move'
+          mode === 'all' ? `${BROWSER_NAME} bar is already empty` : `No folders on ${BROWSER_NAME} bar to move`
         );
       }
     } catch {
-      onNotify('Could not move bookmarks off Chrome bar');
+      onNotify(`Could not move bookmarks off ${BROWSER_NAME} bar`);
     }
   };
 
@@ -1697,7 +1712,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                   className="craft-popover-item"
                   onClick={() => void handleDeclutterBar('all')}
                 >
-                  Move everything off Chrome bar
+                  Move everything off {BROWSER_NAME} bar
                 </button>
                 <button
                   type="button"
@@ -1705,7 +1720,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                   className="craft-popover-item"
                   onClick={() => void handleDeclutterBar('folders')}
                 >
-                  Move only folders off Chrome bar
+                  Move only folders off {BROWSER_NAME} bar
                 </button>
                 <div className="craft-popover-sep" />
                 <button
@@ -1773,7 +1788,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                 aria-label="Folder location"
               >
                 <option value="other">Other bookmarks</option>
-                <option value="bar">Chrome bookmarks bar</option>
+                <option value="bar">{BROWSER_NAME} bookmarks bar</option>
               </select>
             )}
             <button type="submit" className="mac-btn mac-btn--primary">
@@ -1788,7 +1803,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                 checked={newPageOnBar}
                 onChange={(ev) => setNewPageOnBar(ev.target.checked)}
               />
-              <span>Show on Chrome bookmarks bar</span>
+              <span>Show on {BROWSER_NAME} bookmarks bar</span>
             </label>
           )}
 
@@ -2611,7 +2626,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                                 void handleTogglePageBarLocation(site);
                               }}
                             >
-                              {isOnBar ? 'Move off Chrome bar' : 'Show on Chrome bar'}
+                              {isOnBar ? `Move off ${BROWSER_NAME} bar` : `Show on ${BROWSER_NAME} bar`}
                             </button>
                             {showBookmarkToTaskAction && (
                               <button
@@ -2791,8 +2806,8 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                             }}
                           >
                             {folder.onBookmarksBar
-                              ? 'Move off Chrome bar'
-                              : 'Show on Chrome bar'}
+                              ? `Move off ${BROWSER_NAME} bar`
+                              : `Show on ${BROWSER_NAME} bar`}
                           </button>
                           <div className="craft-popover-sep" />
                           <button
@@ -3012,8 +3027,8 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                           }}
                         >
                           {activeFolder.onBookmarksBar
-                            ? 'Remove from Chrome bar'
-                            : 'Show on Chrome bar'}
+                            ? `Remove from ${BROWSER_NAME} bar`
+                            : `Show on ${BROWSER_NAME} bar`}
                         </button>
                         <div className="craft-popover-sep" />
                         <button
@@ -3111,7 +3126,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                       checked={sheetPageOnBar}
                       onChange={(ev) => setSheetPageOnBar(ev.target.checked)}
                     />
-                    <span>Show on Chrome bookmarks bar</span>
+                    <span>Show on {BROWSER_NAME} bookmarks bar</span>
                   </label>
                 )}
                 {formError && (
@@ -3185,13 +3200,13 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                                 className="craft-row-action"
                                 title={
                                   isOnBar
-                                    ? 'Move off Chrome top bar (keep in Puncta)'
-                                    : 'Show on Chrome top bar'
+                                    ? `Move off ${BROWSER_NAME} top bar (keep in Puncta)`
+                                    : `Show on ${BROWSER_NAME} top bar`
                                 }
                                 aria-label={
                                   isOnBar
-                                    ? `Move ${link.title} off Chrome bar`
-                                    : `Show ${link.title} on Chrome bar`
+                                    ? `Move ${link.title} off ${BROWSER_NAME} bar`
+                                    : `Show ${link.title} on ${BROWSER_NAME} bar`
                                 }
                                 onClick={() => void handleTogglePageBarLocation(link)}
                               >
@@ -3324,7 +3339,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                     checked={editOnBar}
                     onChange={(ev) => setEditOnBar(ev.target.checked)}
                   />
-                  <span>Show on Chrome bookmarks bar</span>
+                  <span>Show on {BROWSER_NAME} bookmarks bar</span>
                 </label>
               )}
 

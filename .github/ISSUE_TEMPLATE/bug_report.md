@@ -12,7 +12,7 @@ labels: bug
 
 1.
 
-**Versions** (Puncta, Chrome, OS)
+**Versions** (Puncta, Chrome or Firefox, OS)
 
 **Is Local-only mode on? How many devices do you use?**
 

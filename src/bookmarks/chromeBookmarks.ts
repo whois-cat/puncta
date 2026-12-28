@@ -1,4 +1,19 @@
+import { IS_FIREFOX } from '../utils/browser';
 import { isSafeUrl, normalizeBookmarkInputUrl } from '../utils/urlGuard';
+
+/** Firefox has no local favicon API, so there is nothing to ask for */
+const BOOKMARK_PERMISSIONS = (
+  IS_FIREFOX ? ['bookmarks'] : ['bookmarks', 'favicon']
+) as chrome.runtime.ManifestPermissions[];
+
+/** Firefox gives its root folders fixed ids and lists the menu before the toolbar */
+const FIREFOX_BAR_ID = 'toolbar_____';
+const FIREFOX_OTHER_ID = 'unfiled_____';
+const FIREFOX_ROOT_IDS = new Set([FIREFOX_BAR_ID, FIREFOX_OTHER_ID, 'menu________', 'mobile______']);
+
+function isSeparator(node: chrome.bookmarks.BookmarkTreeNode): boolean {
+  return (node as { type?: string }).type === 'separator';
+}
 
 export interface BookmarkLink {
   id: string;
@@ -54,7 +69,7 @@ export function isExtensionEnvironment(): boolean {
 export async function hasBookmarksPermission(): Promise<boolean> {
   if (!isExtensionEnvironment()) return true;
   return new Promise((resolve) => {
-    chrome.permissions.contains({ permissions: ['bookmarks', 'favicon'] }, (granted) => {
+    chrome.permissions.contains({ permissions: BOOKMARK_PERMISSIONS }, (granted) => {
       if (chrome.runtime?.lastError) {
         resolve(false);
         return;
@@ -67,7 +82,7 @@ export async function hasBookmarksPermission(): Promise<boolean> {
 export async function requestBookmarksPermission(): Promise<boolean> {
   if (!isExtensionEnvironment()) return true;
   return new Promise((resolve) => {
-    chrome.permissions.request({ permissions: ['bookmarks', 'favicon'] }, (granted) => {
+    chrome.permissions.request({ permissions: BOOKMARK_PERMISSIONS }, (granted) => {
       if (chrome.runtime?.lastError) {
         resolve(false);
         return;
@@ -79,9 +94,10 @@ export async function requestBookmarksPermission(): Promise<boolean> {
 
 /**
  * Returns Chrome's local _favicon URL at 64px (crisp on Retina displays, zero outbound requests).
+ * Null in Firefox, which has no such API.
  */
 export function getLocalFaviconUrl(pageUrl: string, size: 32 | 64 = 64): string | null {
-  if (!isSafeUrl(pageUrl)) return null;
+  if (IS_FIREFOX || !isSafeUrl(pageUrl)) return null;
   if (typeof chrome !== 'undefined' && chrome.runtime?.id && chrome.runtime.getURL) {
     return `${chrome.runtime.getURL('/_favicon/')}?pageUrl=${encodeURIComponent(pageUrl)}&size=${size}`;
   }
@@ -109,7 +125,7 @@ function collectSubfolder(
   let hiddenLinkCount = 0;
 
   for (const child of node.children ?? []) {
-    if (child.unmodifiable || child.folderType === 'managed') continue;
+    if (child.unmodifiable || child.folderType === 'managed' || isSeparator(child)) continue;
     if (child.url) {
       if (isSafeUrl(child.url)) {
         links.push({
@@ -144,6 +160,7 @@ function isBarRootNode(node: chrome.bookmarks.BookmarkTreeNode, index: number): 
   if (node.folderType === 'managed' || node.unmodifiable) return false;
   if (node.folderType === 'bookmarks-bar') return true;
   if (node.folderType === 'other' || node.folderType === 'mobile') return false;
+  if (FIREFOX_ROOT_IDS.has(node.id)) return node.id === FIREFOX_BAR_ID;
   if (node.id === '1') return true;
   if (/bookmarks?\s*bar|панель\s*закладок/i.test(node.title || '')) return true;
   return index === 0;
@@ -153,6 +170,7 @@ function isOtherRootNode(node: chrome.bookmarks.BookmarkTreeNode, index: number)
   if (node.folderType === 'managed' || node.unmodifiable) return false;
   if (node.folderType === 'other') return true;
   if (node.folderType === 'bookmarks-bar' || node.folderType === 'mobile') return false;
+  if (FIREFOX_ROOT_IDS.has(node.id)) return node.id === FIREFOX_OTHER_ID;
   if (node.id === '2') return true;
   if (/other\s*bookmarks?|другие\s*закладки/i.test(node.title || '')) return true;
   return index === 1;
@@ -229,7 +247,7 @@ export function extractBookmarkWorkspace(
     const sourceLabel = topFolder.title || 'Bookmarks';
 
     for (const child of topFolder.children ?? []) {
-      if (child.unmodifiable || child.folderType === 'managed') continue;
+      if (child.unmodifiable || child.folderType === 'managed' || isSeparator(child)) continue;
       if (child.url) {
         if (isSafeUrl(child.url)) {
           quickSites.push({
@@ -464,7 +482,8 @@ export function subscribeBookmarkChanges(onChange: () => void): () => void {
     chrome.bookmarks.onMoved,
     chrome.bookmarks.onChildrenReordered,
     chrome.permissions.onRemoved,
-  ] as unknown as chrome.events.Event<() => void>[];
+    // Firefox has no onChildrenReordered
+  ].filter(Boolean) as unknown as chrome.events.Event<() => void>[];
   for (const event of events) event.addListener(schedule);
 
   return () => {
@@ -577,7 +596,7 @@ export async function moveAllBarItemsToOther(
 
     const children = [...(barRoot.children ?? [])];
     for (const child of children) {
-      if (child.unmodifiable) continue;
+      if (child.unmodifiable || isSeparator(child)) continue;
       const isLink = Boolean(child.url);
       if (mode === 'folders' && isLink) continue;
 

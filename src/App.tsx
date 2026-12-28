@@ -110,6 +110,7 @@ import {
   subscribePomodoroChanges,
   type PomodoroState,
 } from './pomodoro/pomodoroEngine';
+import { BROWSER_NAME, SYNC_ACCOUNT, SYNC_NAME } from './utils/browser';
 
 function hasChromeAlarms(): boolean {
   const g = globalThis as unknown as { chrome?: { alarms?: unknown } };
@@ -1014,7 +1015,7 @@ export const App: React.FC = () => {
           settings: { ...prev.meta.settings, localOnly, syncPending: false },
         },
       }));
-      showNotice(localOnly ? 'Local-only storage enabled' : 'Chrome Sync enabled');
+      showNotice(localOnly ? 'Local-only storage enabled' : `${SYNC_NAME} enabled`);
     },
     [commitState, showNotice]
   );
@@ -1024,7 +1025,7 @@ export const App: React.FC = () => {
       <main className="error-boundary-shell" role="alert">
         <div className="error-boundary-card">
           <h1>Couldn’t open your notes</h1>
-          <p>Chrome couldn’t read Puncta’s saved data. Puncta hasn’t changed anything. Try again, or restart Chrome.</p>
+          <p>{BROWSER_NAME} couldn’t read Puncta’s saved data. Puncta hasn’t changed anything. Try again, or restart {BROWSER_NAME}.</p>
           <button
             type="button"
             className="mac-btn mac-btn--primary"
@@ -1164,7 +1165,7 @@ export const App: React.FC = () => {
       {saveFailed && (
         <aside className="sync-notice" role="alert">
           <p>
-            Chrome couldn’t save your latest changes. Keep this tab open, check free disk space and
+            {BROWSER_NAME} couldn’t save your latest changes. Keep this tab open, check free disk space and
             try again.
           </p>
           <div className="sync-notice-actions">
@@ -1180,8 +1181,8 @@ export const App: React.FC = () => {
       )}
 
       {settings.syncPending && (
-        <aside className="sync-notice" aria-label="Chrome Sync">
-          <p>Your notes sync between your devices through your Google account.</p>
+        <aside className="sync-notice" aria-label={SYNC_NAME}>
+          <p>Your notes sync between your devices through your {SYNC_ACCOUNT}.</p>
           <div className="sync-notice-actions">
             <button type="button" className="mac-btn" onClick={() => handleToggleLocalOnly(true)}>
               Keep on this device

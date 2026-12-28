@@ -11,6 +11,18 @@ npm test
 npm run build    # unpacked extension in dist/
 ```
 
+## Firefox
+
+Both browsers share one codebase. The differences live in `src/utils/browser.ts` and `scripts/firefox-manifest.mjs`.
+
+```bash
+npm ci
+npm run build:firefox    # unpacked extension in dist-firefox/
+npm run zip:firefox      # puncta-firefox-v<version>.zip, the file sent to addons.mozilla.org
+```
+
+To try it, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on** and pick `dist-firefox/manifest.json`.
+
 You'll need Node.js 22.12 or newer. Vite warns that `theme-init.js` can't be bundled. That's expected: it runs before the page renders, so the theme doesn't flash.
 
 ## Before you write a feature

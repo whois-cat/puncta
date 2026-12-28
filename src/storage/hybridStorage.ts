@@ -36,6 +36,7 @@ import {
   parseNoteChunkKey,
   reassembleNoteFromStorage,
 } from './syncChunker';
+import { SYNC_NAME } from '../utils/browser';
 
 const LOCAL_FALLBACK_KEY = 'puncta_fallback_state_v1';
 const SYNC_OVERFLOW_STORAGE_KEY = 'puncta_sync_overflow_v1';
@@ -1085,7 +1086,7 @@ export class HybridStorageManager {
         bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
         quotaBytes: SYNC_QUOTA_BYTES,
         message: state.meta.settings.localOnly
-          ? 'Local-only mode (Chrome Sync disabled)'
+          ? `Local-only mode (${SYNC_NAME} disabled)`
           : 'Local browser preview mode',
       });
       return state;
@@ -1108,7 +1109,7 @@ export class HybridStorageManager {
         state: 'local-only',
         bytesUsed,
         quotaBytes: SYNC_QUOTA_BYTES,
-        message: 'Local-only mode (Chrome Sync disabled)',
+        message: `Local-only mode (${SYNC_NAME} disabled)`,
       });
       return state;
     }
@@ -1162,7 +1163,7 @@ export class HybridStorageManager {
         state: 'local-only',
         bytesUsed,
         quotaBytes: SYNC_QUOTA_BYTES,
-        message: 'Local-only mode (Chrome Sync disabled)',
+        message: `Local-only mode (${SYNC_NAME} disabled)`,
       });
       return state;
     }
@@ -1379,7 +1380,7 @@ export class HybridStorageManager {
         state: 'local-only',
         bytesUsed,
         quotaBytes: SYNC_QUOTA_BYTES,
-        message: 'Local-only mode (Chrome Sync disabled)',
+        message: `Local-only mode (${SYNC_NAME} disabled)`,
       });
     } else {
       this.emitStatus({
@@ -1495,7 +1496,7 @@ export class HybridStorageManager {
           state: 'local-only',
           bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
           quotaBytes: SYNC_QUOTA_BYTES,
-          message: 'Local-only mode (Chrome Sync disabled)',
+          message: `Local-only mode (${SYNC_NAME} disabled)`,
         });
         return;
       }
@@ -1520,7 +1521,7 @@ export class HybridStorageManager {
           bytesUsed: estimateTotalBytes(flattenStateToStorage(this.latestState ?? state)),
           quotaBytes: SYNC_QUOTA_BYTES,
           message: latestSettings.localOnly
-            ? 'Local-only mode (Chrome Sync disabled)'
+            ? `Local-only mode (${SYNC_NAME} disabled)`
             : 'Saved on this device. Syncing starts once you agree to it',
         });
         return;
@@ -1530,7 +1531,7 @@ export class HybridStorageManager {
           state: 'local-only',
           bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
           quotaBytes: SYNC_QUOTA_BYTES,
-          message: 'Saved on this device. Chrome Sync is paused and will retry',
+          message: `Saved on this device. ${SYNC_NAME} is paused and will retry`,
         });
         return;
       }
@@ -1610,7 +1611,7 @@ export class HybridStorageManager {
             state: 'saving',
             bytesUsed: estimateTotalBytes(flattenStateToStorage(state)),
             quotaBytes: SYNC_QUOTA_BYTES,
-            message: 'Waiting for incoming Chrome Sync note chunks',
+            message: `Waiting for incoming ${SYNC_NAME} note chunks`,
           });
           return;
         }
@@ -1651,10 +1652,10 @@ export class HybridStorageManager {
           bytesUsed,
           quotaBytes: SYNC_QUOTA_BYTES,
           message: exceedsItemBytes
-            ? 'Too much for one Chrome Sync item. Saved on this device only'
+            ? `Too much for one ${SYNC_NAME} item. Saved on this device only`
             : exceedsKeyCount
-              ? 'Chrome Sync is out of slots. Saved on this device only'
-              : 'Chrome Sync is full (100 KB). Saved on this device. Export old notes to free up space',
+              ? `${SYNC_NAME} is out of slots. Saved on this device only`
+              : `${SYNC_NAME} is full (100 KB). Saved on this device. Export old notes to free up space`,
         });
         return;
       }
@@ -1699,7 +1700,7 @@ export class HybridStorageManager {
           quotaBytes: SYNC_QUOTA_BYTES,
           message:
             bytesUsed >= SYNC_QUOTA_BYTES * SYNC_WARNING_RATIO
-              ? 'Approaching Chrome Sync 100 KB limit'
+              ? `Approaching ${SYNC_NAME} 100 KB limit`
               : undefined,
         });
       } catch {
@@ -1709,7 +1710,7 @@ export class HybridStorageManager {
           state: 'local-only',
           bytesUsed,
           quotaBytes: SYNC_QUOTA_BYTES,
-          message: 'Saved on this device. Chrome Sync is paused and will retry',
+          message: `Saved on this device. ${SYNC_NAME} is paused and will retry`,
         });
       }
     });
