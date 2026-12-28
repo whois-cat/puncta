@@ -379,7 +379,10 @@ export const PunctaEditor: React.FC<PunctaEditorProps> = ({
     if (markdown !== lastEmittedRef.current || noteChanged) {
       isApplyingExternalRef.current = true;
       lastEmittedRef.current = markdown;
+      const { from, to } = editor.state.selection;
       editor.commands.setContent(markdownToTiptap(markdown), false);
+      // Keep the caret where it was, or typing on after an update from another tab lands elsewhere
+      if (!noteChanged) editor.commands.setTextSelection({ from, to });
       prevCheckedRef.current = countCheckedTaskItems(editor.state.doc);
       prevTextRef.current = editor.getText();
       isApplyingExternalRef.current = false;
