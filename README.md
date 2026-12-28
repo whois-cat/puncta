@@ -84,15 +84,20 @@ These four are there from the start. Rename them, delete them, add your own. Sev
 
 ## Install
 
+**Chrome 116 or newer:** [get it from the chrome web store](https://chromewebstore.google.com/detail/puncta-%E2%80%94-minimal-markdown/jipghpbijhaibbemhcoefhnepfoffieg). It updates itself.
+
+**Firefox 140 or newer:** on its way to Mozilla's add-on store. Until it gets there, you can [build it and load it for one session](CONTRIBUTING.md#firefox).
+
+<details>
+<summary>Install in chrome by hand</summary>
+
 1. Grab the `.zip` from the [latest release](https://github.com/whois-cat/puncta/releases/latest) and unpack it somewhere you won't delete by accident.
 2. Open `chrome://extensions` and turn on **developer mode**.
 3. Click **load unpacked** and pick the folder.
 
-Needs chrome 116 or newer.
-
-**Firefox 140 or newer:** on its way to Mozilla's add-on store. Until it gets there, you can [build it and load it for one session](CONTRIBUTING.md#firefox).
-
 **Updating:** save a backup in settings → data, put the new files into the same folder, then hit reload in `chrome://extensions`. Keep the folder where it is: chrome treats a moved one as a new extension, with empty notes.
+
+</details>
 
 <details>
 <summary>Build it yourself</summary>
