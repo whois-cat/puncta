@@ -25,7 +25,8 @@
 <br/>
 
 <div align="center">
-  <img src="docs/media/demo-workflow.gif" alt="checking off a task, opening bookmarks, then hiding everything" width="880" />
+  <img src="docs/media/demo.gif" alt="writing down a stray thought, checking off tasks, starting a timer, switching bookmark groups, then getting the timer alert" width="880" />
+  <br/><sub>Filmed in chrome. In firefox, sites get colored letters instead of icons.</sub>
 </div>
 
 ---
@@ -51,10 +52,6 @@ It won't fix your brain. It just makes the way back shorter.
 **Bookmarks you'll actually find again.** Search, pin, group and tidy what you already have in your browser. Optional, off until you allow it.
 
 **Notes you can take with you.** Export to obsidian or any folder as plain `.md`. If you edited a file there yourself, puncta won't touch it and saves a copy next to it.
-
-<div align="center">
-  <img src="docs/media/demo-adhd-focus.gif" alt="a stray thought goes to the inbox, then a focus session starts" width="880" />
-</div>
 
 <div align="center">
   <img src="docs/media/demo-focus.gif" alt="focus timer and dots by day, week, month and year" width="880" />

@@ -7,6 +7,10 @@
 - Puncta for Firefox 140 and newer. Same notes, routines, timer and bookmarks, synced through your Mozilla account if you agree to it.
 - In Firefox, sites get a colored letter instead of an icon: Firefox doesn't share site icons with extensions. Folder export isn't available there either, but single `.md` files and backups are.
 
+### Fixed
+
+- Coming back to a tab after editing the same sheet in another one keeps your cursor in place. New text used to land at the end of the sheet.
+
 ## 1.1.3
 
 ### Fixed
