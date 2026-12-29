@@ -11,7 +11,9 @@ type Store = Record<string, unknown>;
 let saved: Store;
 let closing: boolean;
 let hidePage: () => void;
-let onMessage: (message: unknown) => void;
+type Listener = (message: unknown, sender: object, sendResponse: () => void) => boolean;
+let onMessage: Listener;
+let onStorageChanged: (changes: Store, area: string) => Promise<void>;
 
 /** Like Firefox: writes of a page that is going away never reach storage. */
 const pageSet = vi.fn((items: Store) => {
@@ -19,7 +21,8 @@ const pageSet = vi.fn((items: Store) => {
   Object.assign(saved, structuredClone(items));
   return Promise.resolve();
 });
-const sendMessage = vi.fn(async (message: unknown) => onMessage(message));
+const answered = vi.fn();
+const sendMessage = vi.fn(async (message: unknown) => void onMessage(message, {}, answered));
 
 function edit(state: PunctaState, text: string): PunctaState {
   const notes = state.meta.notes.map((n) => (n.id === 'today' ? { ...n, updatedAt: Date.now() } : n));
@@ -41,7 +44,7 @@ beforeEach(() => {
     alarms: { onAlarm: event },
     runtime: {
       onStartup: event,
-      onMessage: { addListener: (l: typeof onMessage) => (onMessage = l) },
+      onMessage: { addListener: (l: Listener) => (onMessage = l) },
     },
     storage: { local: { set: async (items: Store) => void Object.assign(saved, items) } },
   };
@@ -52,7 +55,10 @@ beforeEach(() => {
     storage: {
       local: { get: async () => structuredClone(saved), set: pageSet, remove: async () => {} },
       sync: { get: async () => ({}), set: async () => {}, remove: async () => {} },
-      onChanged: { addListener: () => {}, removeListener: () => {} },
+      onChanged: {
+        addListener: (l: typeof onStorageChanged) => (onStorageChanged = l),
+        removeListener: () => {},
+      },
     },
   });
   vi.stubGlobal('window', {
@@ -104,6 +110,55 @@ describe('closing a tab right after typing in Firefox', () => {
     hidePage();
     expect(savedText()).toBe('saved in time');
     expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing after saving an edit merged with one from another tab', async () => {
+    const { manager, state } = await openTab();
+    manager.scheduleSave(edit(state, 'typed here'));
+    await vi.advanceTimersByTimeAsync(1);
+    const meta = saved.meta_v1 as PunctaState['meta'];
+    const [other] = meta.notes.filter((n) => n.id !== 'today');
+    const newValue = {
+      ...meta,
+      updatedAt: Date.now(),
+      writerId: 'another-tab',
+      notes: meta.notes.map((n) =>
+        n === other ? { ...n, title: 'Renamed there', titleUpdatedAt: Date.now() } : n
+      ),
+    };
+    saved.meta_v1 = newValue;
+    await onStorageChanged({ meta_v1: { newValue } }, 'local');
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(savedText()).toBe('typed here');
+    expect(JSON.stringify(saved.meta_v1)).toContain('Renamed there');
+    hidePage();
+    expect(sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('keeps words typed during a write, even if saved notes carry a later clock', async () => {
+    await openTab().then(({ manager }) => manager.retryLocalSave());
+    (saved.meta_v1 as PunctaState['meta']).updatedAt = Date.now() + 60_000;
+    const { manager, state } = await openTab();
+    let finishWrite = () => {};
+    pageSet.mockImplementationOnce(() => new Promise<void>((resolve) => (finishWrite = resolve)));
+    void manager.retryLocalSave();
+    await vi.advanceTimersByTimeAsync(0);
+    manager.scheduleSave(edit(state, 'typed meanwhile'));
+    finishWrite();
+    await vi.advanceTimersByTimeAsync(0);
+    closing = true;
+    hidePage();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(savedText()).toBe('typed meanwhile');
+  });
+
+  it('keeps the background script awake until the write is done', async () => {
+    await openTab();
+    expect(onMessage({ type: 'puncta-save', items: {} }, {}, answered)).toBe(true);
+    expect(answered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(answered).toHaveBeenCalledOnce();
+    expect(onMessage({ type: 'something else' }, {}, answered)).toBe(false);
   });
 
   it('stays out of the way in Chrome', async () => {

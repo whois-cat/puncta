@@ -209,9 +209,14 @@ if (chrome.runtime && chrome.runtime.onStartup) {
 // Firefox only: a closing tab hands over its last edit here, see handOverUnconfirmed().
 // Only Puncta's own pages can send this message.
 if (chrome.runtime && chrome.runtime.onMessage) {
-  chrome.runtime.onMessage.addListener((message) => {
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (message && message.type === 'puncta-save' && message.items) {
-      chrome.storage.local.set(message.items).catch(() => {});
+      chrome.storage.local
+        .set(message.items)
+        .catch(() => {})
+        .finally(() => sendResponse());
+      return true; // keeps the background script awake until the write is done
     }
+    return false;
   });
 }

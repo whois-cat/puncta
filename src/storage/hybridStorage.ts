@@ -1315,10 +1315,11 @@ export class HybridStorageManager {
       if (hasChromeStorage()) {
         // Dispatch chrome.storage.local.set immediately on tab hide/close so the latest edit isn't dropped behind an async get()
         // Only this tab's own edits: another tab may have saved other sheets we have not heard about
+        const edit = this.unconfirmedState;
         chrome.storage.local.set(flattenStateToStorage(state, this.savedState)).then(
           () => {
             this.savedState = state;
-            this.confirmSaved(state);
+            this.confirmSaved(edit);
             this.onLocalSaveFailed?.(false);
           },
           () => this.onLocalSaveFailed?.(true)
@@ -1337,9 +1338,9 @@ export class HybridStorageManager {
     }
   }
 
-  private confirmSaved(state: PunctaState): void {
-    const waiting = this.unconfirmedState;
-    if (waiting && waiting.meta.updatedAt <= state.meta.updatedAt) this.unconfirmedState = null;
+  /** `edit` is what was waiting when the write began; anything typed since then is still waiting. */
+  private confirmSaved(edit: PunctaState | null): void {
+    if (this.unconfirmedState === edit) this.unconfirmedState = null;
   }
 
   /**
@@ -1465,6 +1466,7 @@ export class HybridStorageManager {
 
   /** Never rejects: a failed write is reported so the UI can warn, and the state stays in memory. */
   private flushToLocal(state: PunctaState): Promise<void> {
+    const edit = this.unconfirmedState;
     return this.enqueueLocalWrite(async () => {
       if (!hasChromeStorage()) {
         this.saveImmediateFallback(state);
@@ -1479,7 +1481,7 @@ export class HybridStorageManager {
       // Write new chunks first so an interrupted write never leaves meta pointing to deleted chunks
       await chrome.storage.local.set(flat);
       this.savedState = state;
-      this.confirmSaved(state);
+      this.confirmSaved(edit);
       this.onLocalSaveFailed?.(false);
       if (this.latestState && this.latestState.meta.updatedAt > state.meta.updatedAt) {
         return;
