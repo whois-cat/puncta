@@ -31,7 +31,7 @@ import {
   renamePinnedGroup,
   reorderPinnedGroup,
 } from './pinnedGroups';
-import { BROWSER_NAME, IS_FIREFOX } from '../utils/browser';
+import { BOOKMARKS_BAR_NAME, BROWSER_NAME, IS_FIREFOX } from '../utils/browser';
 import { letterIconFor } from './letterIcon';
 
 interface BookmarksBoardProps {
@@ -1792,7 +1792,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                 aria-label="Folder location"
               >
                 <option value="other">Other bookmarks</option>
-                <option value="bar">{BROWSER_NAME} bookmarks bar</option>
+                <option value="bar">{BOOKMARKS_BAR_NAME}</option>
               </select>
             )}
             <button type="submit" className="mac-btn mac-btn--primary">
@@ -1807,7 +1807,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                 checked={newPageOnBar}
                 onChange={(ev) => setNewPageOnBar(ev.target.checked)}
               />
-              <span>Show on {BROWSER_NAME} bookmarks bar</span>
+              <span>Show on {BOOKMARKS_BAR_NAME}</span>
             </label>
           )}
 
@@ -3130,7 +3130,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                       checked={sheetPageOnBar}
                       onChange={(ev) => setSheetPageOnBar(ev.target.checked)}
                     />
-                    <span>Show on {BROWSER_NAME} bookmarks bar</span>
+                    <span>Show on {BOOKMARKS_BAR_NAME}</span>
                   </label>
                 )}
                 {formError && (
@@ -3343,7 +3343,7 @@ export const BookmarksBoard: React.FC<BookmarksBoardProps> = ({
                     checked={editOnBar}
                     onChange={(ev) => setEditOnBar(ev.target.checked)}
                   />
-                  <span>Show on {BROWSER_NAME} bookmarks bar</span>
+                  <span>Show on {BOOKMARKS_BAR_NAME}</span>
                 </label>
               )}
 
